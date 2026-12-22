@@ -182,12 +182,22 @@ export class Recognizer {
 
   abort() {
     this.active = false;
+    const rec = this.rec;
+    this.rec = null;
+    if (rec) rec.onend = rec.onresult = rec.onerror = null;
     try {
-      this.rec?.abort();
+      rec?.abort();
     } catch {
       /* 무시 */
     }
-    this.rec = null;
+    this.endWaiters.splice(0).forEach((fn) => fn());
+  }
+
+  // 음소거 전까지 인식된 답변만 남긴다. Web Speech는 미디어 트랙과 별도로 마이크를 연다.
+  pause() {
+    this.abort();
+    if (this.sessionText) this.committed.push(this.sessionText);
+    this.sessionText = '';
   }
 }
 
@@ -206,16 +216,19 @@ export function describeSttError(code) {
 }
 
 /** 장치 점검용: durationMs 동안 인식해 보고 결과 텍스트 또는 오류 코드를 돌려준다. */
-export async function testRecognition(durationMs = 5000) {
+export async function testRecognition(durationMs = 5000, signal) {
   if (!SR) return { ok: false, error: 'unsupported' };
   let error = null;
   const rec = new Recognizer({ onError: (e) => (error = e) });
+  const cancel = () => rec.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
   rec.start();
   const started = performance.now();
-  while (performance.now() - started < durationMs && !error) {
+  while (performance.now() - started < durationMs && !error && !signal?.aborted) {
     await new Promise((r) => setTimeout(r, 200));
   }
   const text = await rec.stop();
+  signal?.removeEventListener('abort', cancel);
   if (error) return { ok: false, error, text };
   return { ok: Boolean(text), error: text ? null : 'empty', text };
 }

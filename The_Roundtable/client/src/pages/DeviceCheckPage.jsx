@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { acquireMedia, AudioMeter, stopStream, SPEECH_THRESHOLD_DB } from '../lib/media.js';
 import { cancelSpeech, describeSttError, hasKoreanVoice, speak, sttSupported, testRecognition, ttsSupported } from '../lib/speech.js';
 import { FaceTracker, loadFaceDetector } from '../lib/face.js';
+import MediaControls, { useMediaControls } from '../MediaControls.jsx';
 
 function Status({ ok, pending, label, detail }) {
   const cls = pending ? 'pending' : ok ? 'ok' : 'fail';
@@ -14,10 +15,16 @@ function Status({ ok, pending, label, detail }) {
   );
 }
 
+function deviceStatus(device, error, offLabel) {
+  if (!device.available) return error || '연결 끊김';
+  return device.on ? '정상' : offLabel;
+}
+
 export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onStart }) {
   const videoRef = useRef(null);
   const handedOver = useRef(false);
   const current = useRef({ stream: null, meter: null });
+  const disabledTracks = useRef([]);
   const [attempt, setAttempt] = useState(0);
   const [media, setMedia] = useState(null); // acquireMedia 결과
   const [level, setLevel] = useState(-100);
@@ -25,16 +32,28 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
   const [koVoice, setKoVoice] = useState(null);
   const [textMode, setTextMode] = useState(false);
   const [sttTest, setSttTest] = useState({ status: 'idle' }); // idle | running | ok | fail
+  const sttController = useRef(null);
+  const { camera, mic } = useMediaControls(media?.stream);
 
   const runSttTest = async () => {
+    if (!mic.on) return;
+    const controller = new AbortController();
+    sttController.current = controller;
     setSttTest({ status: 'running' });
-    const r = await testRecognition(5000);
+    const r = await testRecognition(5000, controller.signal);
+    if (controller.signal.aborted) return;
+    sttController.current = null;
     if (r.ok) return setSttTest({ status: 'ok', text: r.text });
     setSttTest({ status: 'fail', error: r.error });
     if (r.error !== 'empty') setTextMode(true);
   };
   const stt = sttSupported();
   const tts = ttsSupported();
+
+  useEffect(() => {
+    if (!mic.on) setSttTest({ status: 'idle' });
+    return () => sttController.current?.abort();
+  }, [mic.on, media]);
 
   const release = useCallback(() => {
     current.current.meter?.close();
@@ -48,6 +67,9 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
     setMedia(null);
     acquireMedia().then((m) => {
       if (cancelled) return stopStream(m.stream);
+      for (const track of m.stream?.getTracks() ?? []) {
+        if (disabledTracks.current.includes(track.kind)) track.enabled = false;
+      }
       let meter = null;
       if (m.micOk) {
         try {
@@ -76,7 +98,7 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
 
   // 마이크 입력 수준
   useEffect(() => {
-    if (!media?.meter) return;
+    if (!media?.meter || !mic.on) return;
     media.meter.resume();
     let raf;
     const tick = () => {
@@ -85,7 +107,7 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [media]);
+  }, [media, mic.on]);
 
   // 얼굴 검출 준비 (카메라 사용 시)
   useEffect(() => {
@@ -113,8 +135,9 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
 
   useEffect(() => () => cancelSpeech(), []);
 
-  const voiceAvailable = Boolean(media?.micOk && media?.meter && stt);
-  const mode = voiceAvailable && !textMode ? 'voice' : 'text';
+  const voiceAvailable = Boolean(mic.available && media?.meter && stt);
+  const preferVoice = voiceAvailable && !textMode;
+  const mode = preferVoice && mic.on ? 'voice' : 'text';
   const levelPct = Math.min(100, Math.max(0, ((level + 70) / 60) * 100));
   const speaking = level > SPEECH_THRESHOLD_DB;
 
@@ -124,14 +147,15 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
     onStart({
       stream: media.stream,
       meter: media.meter,
-      cameraOk: media.cameraOk,
-      mode,
+      cameraOk: camera.available,
+      mode: preferVoice ? 'voice' : 'text',
       detector: face.detector,
       faceStatus: face.status,
     });
   };
 
   const retryDevices = () => {
+    disabledTracks.current = media.stream?.getTracks().filter((track) => !track.enabled).map((track) => track.kind) ?? [];
     release();
     setAttempt((a) => a + 1);
   };
@@ -146,31 +170,34 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
           <div className="video-frame">
             <video ref={videoRef} autoPlay playsInline muted />
             {!media && <div className="video-overlay">장치 권한을 요청하는 중…</div>}
-            {media && !media.cameraOk && <div className="video-overlay">카메라를 사용할 수 없습니다<br />{media.cameraError}</div>}
-            {face.status === 'supported' && face.present !== null && (
+            {media && !camera.on && (
+              <div className="video-overlay">{camera.available ? '카메라 꺼짐' : media.cameraError || '카메라 연결 끊김'}</div>
+            )}
+            {camera.on && face.status === 'supported' && face.present !== null && (
               <span className={`face-badge ${face.present ? 'on' : 'off'}`}>{face.present ? '얼굴 감지됨' : '얼굴이 보이지 않음'}</span>
             )}
+            {media && <MediaControls camera={camera} mic={mic} />}
           </div>
           <div className="meter">
             <span>마이크 입력</span>
             <div className="meter-bar">
-              <div className={`meter-fill ${speaking ? 'speaking' : ''}`} style={{ width: `${media?.meter ? levelPct : 0}%` }} />
+              <div className={`meter-fill ${speaking ? 'speaking' : ''}`} style={{ width: `${mic.on && media?.meter ? levelPct : 0}%` }} />
             </div>
-            <small>{media?.meter ? (speaking ? '음성 감지' : '말해 보세요') : '미사용'}</small>
+            <small>{!mic.on && mic.available ? '음소거' : media?.meter && mic.on ? (speaking ? '음성 감지' : '말해 보세요') : '미사용'}</small>
           </div>
         </section>
 
         <section className="card checks">
           <h2>점검 결과</h2>
           <ul className="status-list">
-            <Status pending={!media} ok={media?.cameraOk} label="카메라" detail={!media ? '확인 중' : media.cameraOk ? '정상' : media.cameraError} />
-            <Status pending={!media} ok={media?.micOk} label="마이크" detail={!media ? '확인 중' : media.micOk ? '정상' : media.micError} />
+            <Status pending={!media} ok={camera.on} label="카메라" detail={media ? deviceStatus(camera, media.cameraError, '꺼짐') : '확인 중'} />
+            <Status pending={!media} ok={mic.on} label="마이크" detail={media ? deviceStatus(mic, media.micError, '음소거') : '확인 중'} />
             <Status
               pending={stt && (sttTest.status === 'idle' || sttTest.status === 'running')}
               ok={stt && sttTest.status === 'ok'}
               label="음성 인식(STT)"
               detail={
-                !stt
+                media && !mic.available ? '마이크 사용 불가' : !mic.on && media ? '마이크를 켜면 테스트할 수 있습니다' : !stt
                   ? '이 브라우저는 지원하지 않음 · Chrome 권장'
                   : {
                       idle: '아래 “음성 인식 테스트”로 확인하세요',
@@ -188,15 +215,17 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
             />
             <Status
               pending={face.status === 'loading'}
-              ok={face.status === 'supported'}
+              ok={camera.on && face.status === 'supported'}
               label="얼굴 검출"
-              detail={{ loading: '준비 중', supported: '사용 가능', unsupported: '불러오지 못함 · 미측정으로 기록', denied: '카메라 없음 · 미측정으로 기록' }[face.status]}
+              detail={media && !camera.on ? '카메라 꺼짐 · 측정 중지' : {
+                loading: '준비 중', supported: '사용 가능', unsupported: '불러오지 못함 · 미측정으로 기록',
+              }[face.status]}
             />
           </ul>
 
           <div className="inline-actions">
-            {stt && media?.micOk && (
-              <button className="btn ghost" type="button" disabled={sttTest.status === 'running'} onClick={runSttTest}>
+            {stt && mic.available && (
+              <button className="btn ghost" type="button" disabled={!mic.on || sttTest.status === 'running'} onClick={runSttTest}>
                 🎙 음성 인식 테스트
               </button>
             )}
@@ -205,17 +234,17 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
                 ▶ 스피커 테스트
               </button>
             )}
-            {media && (!media.cameraOk || !media.micOk) && (
+            {media && (!camera.available || !mic.available) && (
               <button className="btn ghost" type="button" onClick={retryDevices}>
                 ↻ 권한 다시 요청
               </button>
             )}
           </div>
 
-          {media && (!media.cameraOk || !media.micOk) && (
+          {media && (!camera.available || !mic.available) && (
             <p className="hint">
               브라우저 주소창 왼쪽의 사이트 설정에서 카메라·마이크를 허용한 뒤 “권한 다시 요청”을 누르세요.
-              {!media.cameraOk && ' 카메라 없이도 진행할 수 있으며, 화면 내 행동은 미측정으로 기록됩니다.'}
+              {!camera.available && ' 카메라 없이도 진행할 수 있으며, 화면 내 행동은 미측정으로 기록됩니다.'}
             </p>
           )}
 
@@ -231,6 +260,7 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
             <span>
               {mode === 'voice'
                 ? '질문을 듣고 “답변 시작”을 누른 뒤 말로 답합니다.'
+                : preferVoice ? '마이크가 꺼져 있어 키보드로 답변합니다. 답변 시작 전에 마이크를 켜면 음성으로 답변할 수 있습니다.'
                 : voiceAvailable
                   ? '키보드로 답변을 입력합니다. 음성 전달 지표는 미측정으로 기록됩니다.'
                   : '마이크 또는 음성 인식을 사용할 수 없어 키보드로 답변을 입력합니다. 음성 전달 지표는 미측정으로 기록됩니다.'}

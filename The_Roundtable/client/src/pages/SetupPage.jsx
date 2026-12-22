@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 const MAX_RESUME = 5000;
 
-export default function SetupPage({ initial, onSubmit }) {
+export default function SetupPage({ initial, connected, onSubmit }) {
   const [form, setForm] = useState(
     initial ?? { company: '', role: '', resume: '', difficulty: 'normal' },
   );
@@ -64,7 +64,7 @@ export default function SetupPage({ initial, onSubmit }) {
 
         <div className="actions">
           <button className="btn primary" type="submit" disabled={!valid}>
-            다음: 카메라·마이크 점검
+            {connected ? '다음: 카메라·마이크 점검' : 'Kiro 로그인 후 계속'}
           </button>
         </div>
       </form>

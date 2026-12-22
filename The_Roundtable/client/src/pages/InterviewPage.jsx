@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { SpeechActivity, SPEECH_THRESHOLD_DB } from '../lib/media.js';
 import { cancelSpeech, describeSttError, Recognizer, speak } from '../lib/speech.js';
 import { FaceTracker } from '../lib/face.js';
+import MediaControls, { useMediaControls } from '../MediaControls.jsx';
 
 // 화면 상태: speaking(질문 재생) → ready(답변 대기) → recording(녹음 중) ⇄ replaying(다시 듣기, 타이머 정지)
 //            → review(STT 실패 시 재녹음/텍스트 입력) → analyzing(분석 중) → 다음 질문 / 종료
@@ -34,6 +35,9 @@ class SceneBoundary extends Component {
 export default function InterviewPage({ interview, session, difficulty, onFinish }) {
   const speech = useRef(null);
   const [voice, setVoice] = useState(session.mode === 'voice');
+  const [answerVoice, setAnswerVoice] = useState(false);
+  const { camera, mic } = useMediaControls(session.stream);
+  const voiceReady = voice && mic.on;
   const [question, setQuestion] = useState(interview.question);
   const [phase, setPhase] = useState('speaking');
   const [elapsed, setElapsed] = useState(0);
@@ -80,12 +84,12 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
 
   // 녹음 중 마이크 사용 표시
   useEffect(() => {
-    if (phase !== 'recording' || !session.meter) return setMicActive(false);
+    if (phase !== 'recording' || !answerVoice || !mic.on || !session.meter) return setMicActive(false);
     const id = setInterval(() => setMicActive(session.meter.levelDb() > SPEECH_THRESHOLD_DB), 150);
     return () => clearInterval(id);
-  }, [phase, session.meter]);
+  }, [phase, answerVoice, mic.on, session.meter]);
 
-  const startTimer = () => {
+  const startTimer = useCallback(() => {
     clearInterval(r.current.timer);
     r.current.last = performance.now();
     r.current.timer = setInterval(() => {
@@ -94,14 +98,34 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
       r.current.last = now;
       setElapsed(r.current.elapsed);
     }, 200);
-  };
-  const stopTimer = () => {
+  }, []);
+  const stopTimer = useCallback(() => {
     if (!r.current.timer) return;
     clearInterval(r.current.timer);
     r.current.timer = null;
     r.current.elapsed += performance.now() - r.current.last;
     setElapsed(r.current.elapsed);
-  };
+  }, []);
+
+  // 문항별 입력 방식은 시작할 때 고정한다. 음소거 중에는 재생이 끝나도 인식을 재개하지 않는다.
+  const paused = phase === 'recording' && answerVoice && !mic.on;
+  useEffect(() => {
+    if (phase !== 'recording') return;
+    const t = tools.current;
+    if (paused) {
+      t.recognizer?.pause();
+      t.activity?.pause();
+      t.face?.pause();
+      stopTimer();
+      return;
+    }
+    if (answerVoice) {
+      t.recognizer?.start();
+      t.activity?.start();
+    }
+    t.face?.start();
+    startTimer();
+  }, [phase, answerVoice, paused, startTimer, stopTimer]);
 
   /** 질문을 읽고, 끝나면 then 실행. 새로 호출하면 이전 재생의 후속 동작은 무시된다. */
   const play = useCallback((text, then) => {
@@ -129,19 +153,12 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
     setElapsed(0);
     setNotice('');
     setDraft('');
-    if (voice) {
-      t.recognizer?.reset();
-      t.recognizer?.start();
-      t.activity?.reset();
-      t.activity?.start();
-    }
-    if (t.face) {
-      t.face.reset();
-      t.face.start();
-    }
-    startTimer();
+    setAnswerVoice(voiceReady);
+    t.recognizer?.reset();
+    t.activity?.reset();
+    t.face?.reset();
     setPhase('recording');
-    if (!voice) setTimeout(() => textRef.current?.focus(), 0);
+    if (!voiceReady) setTimeout(() => textRef.current?.focus(), 0);
   };
 
   const pauseCapture = async () => {
@@ -157,14 +174,7 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
       // 질문 재생 중에는 녹음·타이머를 멈춰 TTS가 답변에 섞이지 않게 한다.
       setPhase('replaying');
       await pauseCapture();
-      play(question.question, () => {
-        const t = tools.current;
-        t.recognizer?.start();
-        t.activity?.start();
-        t.face?.start();
-        startTimer();
-        setPhase('recording');
-      });
+      if (mounted.current) play(question.question, () => setPhase('recording'));
     } else if (phase === 'ready' || phase === 'speaking') {
       setPhase('speaking');
       play(question.question, () => setPhase('ready'));
@@ -199,14 +209,16 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
 
   const finishAnswer = async () => {
     if (phase !== 'recording') return;
-    if (!voice) {
+    if (!answerVoice) {
       if (!draft.trim()) return setNotice('답변을 입력해 주세요.');
       await pauseCapture();
+      if (!mounted.current) return;
       tools.current.face?.watch();
       return submit({ transcript: draft.trim(), inputMode: 'text', metrics: collectMetrics() });
     }
     setPhase('finishing');
     await pauseCapture();
+    if (!mounted.current) return;
     tools.current.face?.watch();
     const transcript = tools.current.recognizer.text;
     const metrics = collectMetrics();
@@ -251,7 +263,7 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
       <header className="room-header">
         <span className="room-title">AI 면접실</span>
         <span className="room-status">
-          문항 {question.index} / {question.total} · {PHASE_LABEL[phase]}
+          문항 {question.index} / {question.total} · {paused ? '일시 정지' : PHASE_LABEL[phase]}
           {question.type === 'followup' && <em className="tag">꼬리질문</em>}
         </span>
       </header>
@@ -265,14 +277,19 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
           </SceneBoundary>
           <div className="speaker-label">
             <strong>AI 면접관</strong>
-            <span>{phase === 'closing' ? '수고하셨습니다' : interviewerTalking ? '질문하는 중…' : busy ? '답변을 검토하는 중…' : phase === 'recording' ? '듣고 있습니다' : '답변을 기다리는 중'}</span>
+            <span>{phase === 'closing' ? '수고하셨습니다' : interviewerTalking ? '질문하는 중…' : busy ? '답변을 검토하는 중…' : phase === 'recording' && !paused && answerVoice ? '듣고 있습니다' : '답변을 기다리는 중'}</span>
           </div>
         </div>
         <div className="tile me">
-          <video ref={videoRef} autoPlay playsInline muted />
-          {!session.cameraOk && <div className="video-overlay">카메라 꺼짐</div>}
-          {facePresent === false && <span className="face-badge off">얼굴이 화면에 보이지 않습니다</span>}
-          <span className="tile-name">나</span>
+          <div className="self-video">
+            <video ref={videoRef} autoPlay playsInline muted />
+            {!camera.on && <div className="video-overlay">카메라 꺼짐</div>}
+            {camera.on && facePresent === false && <span className="face-badge off">얼굴이 보이지 않음</span>}
+          </div>
+          <div className="self-controls">
+            <span>나</span>
+            <MediaControls camera={camera} mic={mic} />
+          </div>
         </div>
       </section>
 
@@ -311,7 +328,7 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
             >
               ⌨ 남은 문항 텍스트로 진행
             </button>}
-            <button className="btn ghost light" type="button" onClick={startAnswer}>🎙 다시 녹음</button>
+            {voice && <button className="btn ghost light" type="button" disabled={!mic.on} onClick={startAnswer}>🎙 다시 녹음</button>}
             <button
               className="btn primary"
               type="button"
@@ -324,17 +341,18 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
         </div>
       )}
 
-      {phase === 'recording' && !voice && (
+      {phase === 'recording' && !answerVoice && (
         <div className="review">
           <textarea ref={textRef} value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} placeholder="답변을 입력하세요" />
         </div>
       )}
 
       {notice && <p className="room-notice">{notice}</p>}
+      {paused && <p className="room-notice" role="status">답변을 잠시 멈췄습니다. 마이크를 켜면 이어서 말할 수 있습니다.</p>}
 
       <section className="control-bar">
-        <span className={`mic ${phase === 'recording' && voice ? 'live' : ''} ${micActive ? 'active' : ''}`}>
-          ● {phase === 'recording' && voice ? '마이크 사용 중' : voice ? '마이크 대기' : '텍스트 모드'}
+        <span className={`mic ${phase === 'recording' && answerVoice && mic.on ? 'live' : ''} ${micActive ? 'active' : ''}`}>
+          ● {!mic.on ? '마이크 꺼짐' : phase === 'recording' ? (answerVoice ? '마이크 사용 중' : '텍스트 모드') : voice ? '마이크 대기' : '텍스트 모드'}
         </span>
 
         <div className="timer">
@@ -349,7 +367,7 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
 
         <div className="main-action">
           {phase === 'ready' && (
-            <button className="btn primary" type="button" onClick={startAnswer}>{voice ? '🎙 답변 시작' : '답변 작성 시작'}</button>
+            <button className="btn primary" type="button" onClick={startAnswer}>{voiceReady ? '🎙 답변 시작' : '답변 작성 시작'}</button>
           )}
           {phase === 'recording' && (
             <button className="btn primary" type="button" onClick={finishAnswer}>답변 완료</button>

@@ -49,6 +49,8 @@ export class FaceTracker {
   #check() {
     const v = this.video;
     if (!v || v.readyState < 2 || !v.videoWidth) return;
+    const track = v.srcObject?.getVideoTracks()[0];
+    if (!track?.enabled || track.muted || track.readyState !== 'live') return;
     try {
       const ts = Math.max(performance.now(), (this.lastTs ?? 0) + 1);
       this.lastTs = ts;

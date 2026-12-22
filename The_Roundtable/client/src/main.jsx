@@ -6,6 +6,8 @@ import './styles.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <KiroLogin><App /></KiroLogin>
+    <KiroLogin>
+      {({ sessionKey, ...auth }) => <App key={sessionKey} {...auth} />}
+    </KiroLogin>
   </StrictMode>,
 );

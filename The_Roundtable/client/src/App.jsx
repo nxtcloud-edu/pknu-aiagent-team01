@@ -14,7 +14,7 @@ const STEPS = [
   ['report', '평가 보고서'],
 ];
 
-export default function App() {
+export default function App({ kiroBar, connected, openLogin }) {
   const [step, setStep] = useState('setup');
   const [profile, setProfile] = useState(null);
   // 첫 질문은 장치 점검과 동시에 준비 단계에서 생성한다.
@@ -65,6 +65,7 @@ export default function App() {
   };
 
   const handleSetup = (p) => {
+    if (!connected) return openLogin();
     setProfile(p);
     createInterview(p);
     setStep('device');
@@ -117,7 +118,8 @@ export default function App() {
         </header>
       )}
 
-      {step === 'setup' && <SetupPage initial={profile} onSubmit={handleSetup} />}
+      {kiroBar}
+      {step === 'setup' && <SetupPage initial={profile} connected={connected} onSubmit={handleSetup} />}
       {step === 'device' && (
         <DeviceCheckPage
           creation={creation}
