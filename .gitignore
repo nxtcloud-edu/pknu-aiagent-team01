@@ -1,0 +1,5 @@
+# Node dependencies anywhere in this repository
+node_modules/
+
+# PM2 launchers generated under the literal Windows npm prefix
+/$HOME/.local/pm2*
