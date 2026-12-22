@@ -142,8 +142,8 @@ video:has(+ .video-overlay) { visibility: hidden; }
   color: #c9d4df; font-size: .9rem; background: rgba(14, 21, 29, .85);
 }
 .media-controls { display: flex; align-items: center; gap: .5rem; }
-.video-frame .media-controls {
-  position: absolute; left: 50%; bottom: .85rem; transform: translateX(-50%);
+.preview .media-controls {
+  width: fit-content; margin: 1rem auto 0;
   padding: .35rem; border-radius: 999px; background: #0c1524cc; box-shadow: 0 3px 12px #0004;
 }
 .device-button {
@@ -239,9 +239,8 @@ video:has(+ .video-overlay) { visibility: hidden; }
   .device-grid { grid-template-columns: minmax(0, 1fr); }
   .status { grid-template-columns: .7rem 6rem 1fr; }
   .video-frame { min-height: 200px; }
-  .video-frame .device-button { padding-inline: .55rem; font-size: .76rem; }
-  .video-frame .media-controls { bottom: .55rem; }
-  .video-frame .video-overlay { padding: 0 .75rem 3rem; }
+  .preview .device-button { padding-inline: .55rem; font-size: .76rem; }
+  .video-frame .video-overlay { padding: 0 .75rem; }
   .report-hero { flex-wrap: wrap; }
   .room { padding: .75rem; }
   .tile.me { width: max(136px, 34%); right: .5rem; bottom: .5rem; font-size: .75rem; }
@@ -256,7 +255,7 @@ video:has(+ .video-overlay) { visibility: hidden; }
   .room .review-actions { flex-wrap: wrap; }
 }
 @media (max-width: 360px) {
-  .video-frame .device-button span { display: none; }
+  .preview .device-button span { display: none; }
   .speaker-label { max-width: calc(100% - 160px); }
 }
 .tile.me .face-badge { top: .25rem; bottom: auto; left: .25rem; right: .25rem; font-size: .72rem; text-align: center; }

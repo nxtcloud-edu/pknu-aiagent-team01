@@ -176,7 +176,6 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
             {camera.on && face.status === 'supported' && face.present !== null && (
               <span className={`face-badge ${face.present ? 'on' : 'off'}`}>{face.present ? '얼굴 감지됨' : '얼굴이 보이지 않음'}</span>
             )}
-            {media && <MediaControls camera={camera} mic={mic} />}
           </div>
           <div className="meter">
             <span>마이크 입력</span>
@@ -185,6 +184,7 @@ export default function DeviceCheckPage({ creation, onRetryCreation, onBack, onS
             </div>
             <small>{!mic.on && mic.available ? '음소거' : media?.meter && mic.on ? (speaking ? '음성 감지' : '말해 보세요') : '미사용'}</small>
           </div>
+          {media && <MediaControls camera={camera} mic={mic} />}
         </section>
 
         <section className="card checks">
