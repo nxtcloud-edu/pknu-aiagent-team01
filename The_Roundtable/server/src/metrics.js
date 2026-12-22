@@ -61,7 +61,11 @@ export function summarizeMeasurements(turns, session) {
     unmeasured.time = '답변 기록 없음';
   }
   if (!voiceTurns.length) unmeasured.delivery = '음성 답변이 없음(텍스트 대체 모드 또는 마이크 미사용)';
-  if (!face.length) unmeasured.behavior = session.faceDetection === 'unsupported' ? '얼굴 검출 기능을 지원하지 않는 환경' : '카메라 미사용 또는 얼굴 검출 실패';
+  if (!face.length) {
+    unmeasured.behavior =
+      { unsupported: '얼굴 검출 기능을 불러오지 못한 환경', denied: '카메라 권한 거부 또는 카메라 없음' }[session.faceDetection] ??
+      '카메라 미사용 또는 얼굴 검출 실패';
+  }
 
   const measured = {
     questionCount: answered.length,

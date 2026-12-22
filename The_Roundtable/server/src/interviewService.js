@@ -153,9 +153,10 @@ export class InterviewService {
     });
   }
 
-  async report(id) {
+  async report(id, { faceDetection } = {}) {
     const iv = this.get(id);
     if (iv.report) return iv.report;
+    if (faceDetection) iv.faceDetection = faceDetection;
     return this.#withLock(iv, async () => {
       // 마지막 문항에 답하지 않고 종료한 경우 그 문항은 제외한다.
       const answered = iv.turns.filter((t) => t.answer);

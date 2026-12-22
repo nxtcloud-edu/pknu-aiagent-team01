@@ -57,6 +57,6 @@ test('summarizeMeasurements: 측정값이 없으면 영역별 미측정 사유�
   const turns = [{ index: 1, recommendedSec: 60, answer: { inputMode: 'text', transcript: 'x', metrics: buildAnswerMetrics({ durationSec: 20 }, 'x', 'text') } }];
   const { unmeasured, measured } = summarizeMeasurements(turns, { faceDetection: 'unsupported' });
   assert.ok(unmeasured.delivery);
-  assert.match(unmeasured.behavior, /지원하지 않는/);
+  assert.match(unmeasured.behavior, /불러오지 못한/);
   assert.equal(measured.averageWordsPerMinute, '미측정');
 });

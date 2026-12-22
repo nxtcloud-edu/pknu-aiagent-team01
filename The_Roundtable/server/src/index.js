@@ -52,7 +52,9 @@ app.post('/api/interviews/:id/answers', route(async (req, res) => {
 }));
 
 app.post('/api/interviews/:id/report', route(async (req, res) => {
-  res.json(await service.report(req.params.id));
+  const fd = req.body?.faceDetection;
+  const faceDetection = ['supported', 'unsupported', 'denied'].includes(fd) ? fd : undefined;
+  res.json(await service.report(req.params.id, { faceDetection }));
 }));
 
 app.delete('/api/interviews/:id', (req, res) => {
