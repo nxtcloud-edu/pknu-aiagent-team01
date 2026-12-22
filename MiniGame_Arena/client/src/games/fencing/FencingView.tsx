@@ -122,10 +122,10 @@ export function FencingView({ room, myId, subscribe, sendInput }: GameViewProps<
         {touch ? <TouchPad controls={controls} player={players[mine]} /> : (
           <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 px-2 text-sm text-white/80">
             <span><KeyCap>A</KeyCap> <KeyCap>D</KeyCap> 이동</span>
-            <span><KeyCap>뒤로 ×2</KeyCap> 백스텝</span>
+            <span><KeyCap>{mine === 0 ? '→ → / D D' : '← ← / A A'}</KeyCap> 돌진 찌르기</span>
+            <span><KeyCap>{mine === 0 ? '← ← / A A' : '→ → / D D'}</KeyCap> 백스텝</span>
             <span><KeyCap>좌클릭 / J</KeyCap> 찌르기</span>
             <span><KeyCap>우클릭 / K</KeyCap> 패링</span>
-            <span><KeyCap>SPACE</KeyCap> 돌진</span>
           </div>
         )}
       </div>
