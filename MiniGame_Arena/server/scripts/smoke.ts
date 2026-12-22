@@ -19,6 +19,7 @@ import {
   type SpinTopState,
 } from '@arena/shared';
 import { startServer } from '../src/app';
+import { checkFencing } from './fencing';
 import { applyInput, createWorld, snapshot, stepWorld, type World } from '../src/games/airhockey/physics';
 
 type Bot = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -395,6 +396,40 @@ try {
   h2.emit('room:leave');
   await delay(100);
   for (const bot of [h1, h2]) bot.disconnect();
+  console.log('[펜싱 대전]');
+  checkFencing();
+  ok('패링 반격, 백스텝, 돌진, 동시 타격, 이탈, 연장전, 스태미나');
+  const f1 = await connect();
+  const f2 = await connect();
+  const duel = await f1.emitWithAck('room:create', { nickname: '냥', gameId: 'fencing', clientId: newClientId() });
+  assert(duel.ok, '펜싱 방 생성 실패');
+  const rival = await f2.emitWithAck('room:join', { nickname: '토', code: duel.data.room.code, clientId: newClientId() });
+  assert(rival.ok, '펜싱 참가 실패');
+  let attacking = false;
+  f1.on('game:state', packet => {
+    if (packet.gameId !== 'fencing' || !packet.state.tick) return;
+    const [me, opponent] = packet.state.players;
+    if (packet.state.pause) attacking = false;
+    else if (!attacking && opponent.x - me.x < 270) {
+      attacking = true;
+      f1.emit('game:input', { gameId: 'fencing', input: { move: 1, action: 'lunge' } });
+    }
+  });
+  const startDuel = (round: number) => {
+    const started = waitForRoom(f1, r => r.status === 'playing' && r.round === round);
+    f1.emit('room:ready', true);
+    f2.emit('room:ready', true);
+    return started;
+  };
+  await startDuel(1);
+  f1.emit('game:input', { gameId: 'fencing', input: { move: 1 } });
+  const ended = await waitForRoom(f1, r => r.status === 'finished', 20000);
+  assert(ended.lastResult?.winnerId === duel.data.playerId && ended.lastResult.score?.join() === '5,0', '펜싱 5점 승리 실패');
+  const replay = await startDuel(2);
+  assert(!replay.lastResult && replay.players[0].wins === 1, '펜싱 재경기 실패');
+  f1.disconnect();
+  f2.disconnect();
+  ok('펜싱 방 생성·참가, 돌진 5점 승리, 재경기');
   console.log('\nSMOKE TEST PASSED');
   process.exit(0);
 } catch (err) {

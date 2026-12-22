@@ -1,5 +1,6 @@
 import type { GameId } from '@arena/shared';
 import { airHockeyModule } from './airhockey';
+import { fencingModule } from './fencing';
 import { spinTopModule } from './spintop';
 import type { ClientGameModule } from './types';
 
@@ -7,6 +8,7 @@ import type { ClientGameModule } from './types';
 const MODULES: { [K in GameId]: ClientGameModule<K> } = {
   spintop: spinTopModule,
   airhockey: airHockeyModule,
+  fencing: fencingModule,
   // fortress: fortressModule,
 };
 
