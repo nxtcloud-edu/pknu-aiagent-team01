@@ -1,0 +1,348 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
+import { SpeechActivity, SPEECH_THRESHOLD_DB } from '../lib/media.js';
+import { cancelSpeech, describeSttError, Recognizer, speak } from '../lib/speech.js';
+import { FaceTracker } from '../lib/face.js';
+
+// 화면 상태: speaking(질문 재생) → ready(답변 대기) → recording(녹음 중) ⇄ replaying(다시 듣기, 타이머 정지)
+//            → review(STT 실패 시 재녹음/텍스트 입력) → analyzing(분석 중) → 다음 질문 / 종료
+const PHASE_LABEL = {
+  speaking: '질문 중',
+  ready: '답변 대기',
+  recording: '답변 중',
+  replaying: '질문 다시 듣는 중',
+  finishing: '답변 정리 중',
+  review: '답변 확인',
+  analyzing: '분석 중',
+  error: '오류',
+};
+
+const fmt = (ms) => {
+  const s = Math.floor(ms / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+export default function InterviewPage({ interview, session, onFinish }) {
+  const [voice, setVoice] = useState(session.mode === 'voice');
+  const [question, setQuestion] = useState(interview.question);
+  const [phase, setPhase] = useState('speaking');
+  const [elapsed, setElapsed] = useState(0);
+  const [draft, setDraft] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState(null);
+  const [facePresent, setFacePresent] = useState(null);
+  const [micActive, setMicActive] = useState(false);
+  const [showCaption, setShowCaption] = useState(true);
+
+  const videoRef = useRef(null);
+  const textRef = useRef(null);
+  const r = useRef({ elapsed: 0, timer: null, last: 0, speakToken: null, pending: null, metrics: null, answered: 0 });
+  const mounted = useRef(true);
+
+  // 측정 도구 (면접 동안 유지)
+  const tools = useRef(null);
+  if (!tools.current) {
+    tools.current = {
+      recognizer: session.mode === 'voice' ? new Recognizer({ onError: (e) => setNotice(`${describeSttError(e)} 답변 완료 후 다시 녹음하거나 직접 입력할 수 있습니다.`) }) : null,
+      activity: session.mode === 'voice' && session.meter ? new SpeechActivity(session.meter) : null,
+      face: null,
+    };
+  }
+
+  useEffect(() => {
+    mounted.current = true;
+    const t = tools.current;
+    if (videoRef.current && session.stream) videoRef.current.srcObject = session.stream;
+    if (session.detector && session.cameraOk && !t.face) {
+      t.face = new FaceTracker(session.detector, videoRef.current, setFacePresent);
+      t.face.watch();
+    }
+    return () => {
+      mounted.current = false;
+      clearInterval(r.current.timer);
+      cancelSpeech();
+      t.recognizer?.abort();
+      t.activity?.pause();
+      t.face?.pause();
+      t.face = null;
+    };
+  }, [session]);
+
+  // 녹음 중 마이크 사용 표시
+  useEffect(() => {
+    if (phase !== 'recording' || !session.meter) return setMicActive(false);
+    const id = setInterval(() => setMicActive(session.meter.levelDb() > SPEECH_THRESHOLD_DB), 150);
+    return () => clearInterval(id);
+  }, [phase, session.meter]);
+
+  const startTimer = () => {
+    clearInterval(r.current.timer);
+    r.current.last = performance.now();
+    r.current.timer = setInterval(() => {
+      const now = performance.now();
+      r.current.elapsed += now - r.current.last;
+      r.current.last = now;
+      setElapsed(r.current.elapsed);
+    }, 200);
+  };
+  const stopTimer = () => {
+    if (!r.current.timer) return;
+    clearInterval(r.current.timer);
+    r.current.timer = null;
+    r.current.elapsed += performance.now() - r.current.last;
+    setElapsed(r.current.elapsed);
+  };
+
+  /** 질문을 읽고, 끝나면 then 실행. 새로 호출하면 이전 재생의 후속 동작은 무시된다. */
+  const play = useCallback((text, then) => {
+    const token = {};
+    r.current.speakToken = token;
+    cancelSpeech();
+    speak(text).finally(() => {
+      if (mounted.current && r.current.speakToken === token) then();
+    });
+  }, []);
+
+  // 새 질문이 오면 재생 → 답변 대기
+  useEffect(() => {
+    r.current.elapsed = 0;
+    setElapsed(0);
+    setDraft('');
+    setNotice('');
+    setPhase('speaking');
+    play(question.question, () => setPhase('ready'));
+  }, [question, play]);
+
+  const startAnswer = () => {
+    const t = tools.current;
+    r.current.elapsed = 0;
+    setElapsed(0);
+    setNotice('');
+    setDraft('');
+    if (voice) {
+      t.recognizer?.reset();
+      t.recognizer?.start();
+      t.activity?.reset();
+      t.activity?.start();
+    }
+    if (t.face) {
+      t.face.reset();
+      t.face.start();
+    }
+    startTimer();
+    setPhase('recording');
+    if (!voice) setTimeout(() => textRef.current?.focus(), 0);
+  };
+
+  const pauseCapture = async () => {
+    const t = tools.current;
+    stopTimer();
+    t.activity?.pause();
+    t.face?.pause();
+    if (t.recognizer) await t.recognizer.stop();
+  };
+
+  const replay = async () => {
+    if (phase === 'recording') {
+      // 질문 재생 중에는 녹음·타이머를 멈춰 TTS가 답변에 섞이지 않게 한다.
+      setPhase('replaying');
+      await pauseCapture();
+      play(question.question, () => {
+        const t = tools.current;
+        t.recognizer?.start();
+        t.activity?.start();
+        t.face?.start();
+        startTimer();
+        setPhase('recording');
+      });
+    } else if (phase === 'ready' || phase === 'speaking') {
+      setPhase('speaking');
+      play(question.question, () => setPhase('ready'));
+    }
+  };
+
+  const collectMetrics = () => {
+    const t = tools.current;
+    return {
+      durationSec: r.current.elapsed / 1000,
+      ...(t.activity ? t.activity.result() : {}),
+      facePresenceRatio: t.face?.ratio() ?? null,
+    };
+  };
+
+  const submit = async (payload) => {
+    r.current.pending = payload;
+    setError(null);
+    setPhase('analyzing');
+    try {
+      const res = await api.submitAnswer(interview.id, { index: question.index, ...payload });
+      if (!mounted.current) return;
+      r.current.answered = question.index;
+      if (res.done) onFinish(question.index);
+      else setQuestion(res.question);
+    } catch (err) {
+      if (!mounted.current) return;
+      setError(err.message);
+      setPhase('error');
+    }
+  };
+
+  const finishAnswer = async () => {
+    if (phase !== 'recording') return;
+    if (!voice) {
+      if (!draft.trim()) return setNotice('답변을 입력해 주세요.');
+      await pauseCapture();
+      tools.current.face?.watch();
+      return submit({ transcript: draft.trim(), inputMode: 'text', metrics: collectMetrics() });
+    }
+    setPhase('finishing');
+    await pauseCapture();
+    tools.current.face?.watch();
+    const transcript = tools.current.recognizer.text;
+    const metrics = collectMetrics();
+    if (!transcript) {
+      // STT 실패: 재녹음 또는 텍스트 입력
+      r.current.metrics = metrics;
+      const fatal = tools.current.recognizer.fatal;
+      setNotice(
+        fatal
+          ? `${describeSttError(fatal)} Chrome 브라우저를 권장합니다. 답변을 직접 입력하거나 남은 문항을 텍스트로 진행할 수 있습니다.`
+          : '음성이 인식되지 않았습니다. 다시 녹음하거나 답변을 직접 입력해 주세요.',
+      );
+      setPhase('review');
+      return;
+    }
+    submit({ transcript, inputMode: 'voice', metrics });
+  };
+
+  const endInterview = async () => {
+    if (!window.confirm('면접을 종료할까요? 지금까지 답변한 문항으로 평가합니다.')) return;
+    cancelSpeech();
+    r.current.speakToken = null;
+    await pauseCapture();
+    onFinish(r.current.answered);
+  };
+
+  const recommendedMs = question.recommendedSec * 1000;
+  const over = elapsed > recommendedMs;
+  const progress = Math.min(100, (elapsed / recommendedMs) * 100);
+  const interviewerTalking = phase === 'speaking' || phase === 'replaying';
+  const busy = phase === 'analyzing' || phase === 'finishing';
+
+  return (
+    <main className="room">
+      <header className="room-header">
+        <span className="room-title">AI 면접실</span>
+        <span className="room-status">
+          문항 {question.index} / {question.total} · {PHASE_LABEL[phase]}
+          {question.type === 'followup' && <em className="tag">꼬리질문</em>}
+        </span>
+      </header>
+
+      <section className="tiles">
+        <div className={`tile interviewer ${interviewerTalking ? 'talking' : ''} ${busy ? 'thinking' : ''}`}>
+          <div className="avatar">AI</div>
+          <strong>AI 면접관</strong>
+          <span>{interviewerTalking ? '질문하는 중…' : busy ? '답변을 검토하는 중…' : phase === 'recording' ? '듣고 있습니다' : '답변을 기다리는 중'}</span>
+        </div>
+        <div className="tile me">
+          <video ref={videoRef} autoPlay playsInline muted />
+          {!session.cameraOk && <div className="video-overlay">카메라 꺼짐</div>}
+          {facePresent === false && <span className="face-badge off">얼굴이 화면에 보이지 않습니다</span>}
+          <span className="tile-name">나</span>
+        </div>
+      </section>
+
+      {showCaption && <div className="caption">{question.question}</div>}
+
+      {phase === 'finishing' && (
+        <div className="analyzing">
+          <span className="spinner" /> 음성 인식 결과를 정리하고 있습니다…
+        </div>
+      )}
+
+      {phase === 'analyzing' && (
+        <div className="analyzing">
+          <span className="spinner" /> 답변을 분석하고 다음 질문을 준비하고 있습니다…
+        </div>
+      )}
+
+      {phase === 'error' && (
+        <div className="room-alert">
+          <span>{error}</span>
+          <button className="btn primary sm" type="button" onClick={() => submit(r.current.pending)}>다시 시도</button>
+        </div>
+      )}
+
+      {phase === 'review' && (
+        <div className="review">
+          <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} placeholder="답변을 직접 입력하세요" />
+          <div className="review-actions">
+            {voice && <button
+              className="btn ghost light"
+              type="button"
+              onClick={() => {
+                setVoice(false);
+                setNotice('남은 문항은 텍스트로 답변합니다. 음성 전달 지표는 음성으로 답한 문항만 반영됩니다.');
+              }}
+            >
+              ⌨ 남은 문항 텍스트로 진행
+            </button>}
+            <button className="btn ghost light" type="button" onClick={startAnswer}>🎙 다시 녹음</button>
+            <button
+              className="btn primary"
+              type="button"
+              disabled={!draft.trim()}
+              onClick={() => submit({ transcript: draft.trim(), inputMode: 'text', metrics: r.current.metrics })}
+            >
+              입력한 답변 제출
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phase === 'recording' && !voice && (
+        <div className="review">
+          <textarea ref={textRef} value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} placeholder="답변을 입력하세요" />
+        </div>
+      )}
+
+      {notice && <p className="room-notice">{notice}</p>}
+
+      <section className="control-bar">
+        <span className={`mic ${phase === 'recording' && voice ? 'live' : ''} ${micActive ? 'active' : ''}`}>
+          ● {phase === 'recording' && voice ? '마이크 사용 중' : voice ? '마이크 대기' : '텍스트 모드'}
+        </span>
+
+        <div className="timer">
+          <span className={over ? 'over' : ''}>
+            {fmt(elapsed)} / {fmt(recommendedMs)}
+          </span>
+          <div className="progress">
+            <div className={`progress-fill ${over ? 'over' : ''}`} style={{ width: `${progress}%` }} />
+          </div>
+          {over && phase === 'recording' && <small className="over">권장 시간을 넘었습니다. 답변을 마무리해 주세요.</small>}
+        </div>
+
+        <div className="main-action">
+          {phase === 'ready' && (
+            <button className="btn primary" type="button" onClick={startAnswer}>{voice ? '🎙 답변 시작' : '답변 작성 시작'}</button>
+          )}
+          {phase === 'recording' && (
+            <button className="btn primary" type="button" onClick={finishAnswer}>답변 완료</button>
+          )}
+          {(phase === 'speaking' || phase === 'replaying') && <button className="btn primary" type="button" disabled>질문 재생 중</button>}
+          {busy && <button className="btn primary" type="button" disabled>{phase === 'finishing' ? '정리 중' : '분석 중'}</button>}
+        </div>
+      </section>
+
+      <nav className="room-links">
+        <button type="button" onClick={() => setShowCaption((v) => !v)}>자막 {showCaption ? '끄기' : '켜기'}</button>
+        <span>/</span>
+        <button type="button" onClick={replay} disabled={!['ready', 'speaking', 'recording'].includes(phase)}>질문 다시 듣기</button>
+        <span>/</span>
+        <button type="button" onClick={endInterview} disabled={busy}>면접 종료</button>
+      </nav>
+    </main>
+  );
+}
