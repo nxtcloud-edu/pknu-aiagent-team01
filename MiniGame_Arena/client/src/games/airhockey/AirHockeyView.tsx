@@ -34,7 +34,7 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
   const touchDevice = useMediaQuery('(pointer: coarse)');
   const me = room.players.find((p) => p.id === myId);
   const mySide = airHockeySide(me?.slot ?? 0);
-  useAirHockeyInput({
+  const pointer = useAirHockeyInput({
     sendInput,
     active: room.status === 'playing',
     side: mySide,
@@ -67,7 +67,7 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
     let lastGoalSeq = -1;
     const frame = (now: number) => {
       const state = buffer.sample(now);
-      renderer.draw(state, skinsRef.current, mySide, now);
+      renderer.draw(state, skinsRef.current, mySide, now, pointer?.current);
       if (state) {
         if (lastGoalSeq >= 0 && state.goal.seq > lastGoalSeq) {
           const scorer = state.goal.scorerId ? skinsRef.current.get(state.goal.scorerId) : undefined;
@@ -101,7 +101,7 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [buffer, mySide]);
+  }, [buffer, mySide, pointer]);
 
   useEffect(() => {
     if (!banner) return;

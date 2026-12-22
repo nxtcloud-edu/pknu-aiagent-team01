@@ -95,26 +95,19 @@ function checkAirHockeyRules(): void {
   assert(corner <= C.CORNER_RADIUS - C.MALLET_RADIUS + 1e-6, '말렛이 테이블 모서리 밖으로 나감');
   ok('말렛은 자기 진영과 테이블 안에서만 움직임');
 
-  const speedAfterTick = (distance: number) => {
-    const world = fresh();
-    const m = world.mallets[0];
-    applyInput(world, 'L', { targetX: m.x + distance, targetY: 0 });
-    run(world, STEP);
-    return m.vx;
-  };
-  const near = speedAfterTick(30);
-  const mid = speedAfterTick(120);
-  const far = speedAfterTick(300);
-  assert(near > C.MALLET_BASE_SPEED && near < mid && mid < far, '거리별 추적 속도가 증가하지 않음');
-  assert(Math.abs(far - C.MALLET_MAX_SPEED) < 1e-6, '장거리 추적 최고 속도 오류');
-  ok(`거리별 말렛 속도 (30/120/300px): ${[near, mid, far].map(Math.round).join('/')}px/s`);
+  const sweep = fresh();
+  sweep.puck.x = -200;
+  applyInput(sweep, 'L', { targetX: -40, targetY: 0 });
+  run(sweep, STEP);
+  assert(sweep.mallets[0].x === -40 && sweep.hit.seq > 0 && sweep.puck.vx > 0, '장거리 이동 중 퍽 통과');
+  ok('한 틱 안에 300px 이동하며 경로 중간의 퍽 타격');
 
   const pointer = fresh();
   const left = pointer.mallets[0];
   const legacy = { targetX: -130, targetY: 70, smash: true };
   applyInput(pointer, 'L', legacy);
   run(pointer, STEP);
-  assert(Math.hypot(left.vx, left.vy) <= C.MALLET_MAX_SPEED + 1e-6 && left.smashTime === 0, '속도 제한 또는 스매시 차단 실패');
+  assert(left.x === legacy.targetX && left.y === legacy.targetY && left.smashTime === 0, '즉시 이동 또는 스매시 차단 실패');
   run(pointer, 1);
   assert(left.x === -130 && left.y === 70 && !left.vx && !left.vy, '포인터 위치에 정지하지 않음');
   applyInput(pointer, 'L', { targetX: -300, targetY: 0 });
@@ -123,7 +116,7 @@ function checkAirHockeyRules(): void {
   const stopped = left.x;
   run(pointer, 1);
   assert(left.x === stopped && !left.vx && !left.vy, '연결 해제 후에도 이동함');
-  ok('포인터 추적, 속도 제한, 스매시 차단, 연결 해제 시 정지');
+  ok('포인터 즉시 이동, 스매시 차단, 연결 해제 시 정지');
 
   const hitSpeed = (distance: number, incoming = 0) => {
     const world = fresh();
@@ -135,9 +128,9 @@ function checkAirHockeyRules(): void {
     return world.puck.vx;
   };
   const drag = Math.exp(-C.PUCK_DAMPING * STEP * (1 - 1 / C.SUBSTEPS));
-  const normal = (C.MALLET_BASE_SPEED + 20 * C.MALLET_DISTANCE_GAIN) * (1 + C.MALLET_RESTITUTION);
-  assert(Math.abs(hitSpeed(20) - normal * C.PUCK_HIT_MULTIPLIER * drag) < 1, '일반 타격 배율 오류');
-  assert(Math.abs(hitSpeed(300) - C.PUCK_MAX_SPEED * drag) < 1, '강한 타격의 속도 상한 오류');
+  const normal = (10 / STEP) * (1 + C.MALLET_RESTITUTION);
+  assert(Math.abs(hitSpeed(10) - normal * C.PUCK_HIT_MULTIPLIER * drag) < 1, '일반 타격 배율 오류');
+  assert(Math.abs(hitSpeed(30) - C.PUCK_MAX_SPEED * drag) < 1, '강한 타격의 속도 상한 오류');
   assert(Math.abs(hitSpeed(0, 800) - 800 * C.MALLET_RESTITUTION * Math.exp(-C.PUCK_DAMPING * STEP)) < 1, '정지 수비 반발력 오류');
   ok(`일반 타격 ${C.PUCK_HIT_MULTIPLIER}배, 퍽 최고 속도 ${C.PUCK_MAX_SPEED}px/s, 정지 수비 반발력 유지`);
 

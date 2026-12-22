@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import type { AirHockeyInput, AirHockeySide } from '@arena/shared';
-import { computeLayout, screenToWorld } from './layout';
+import { malletPosition, type AirHockeyInput, type AirHockeySide } from '@arena/shared';
+import { computeLayout, screenToWorld, type Point } from './layout';
 
 interface Options {
   sendInput: (input: AirHockeyInput) => void;
@@ -11,14 +11,15 @@ interface Options {
 
 /** 마우스는 클릭 없이 추적하고 터치는 마지막으로 짚은 위치까지 이동한다. */
 export function useAirHockeyInput({ sendInput, active, side, canvasRef }: Options) {
-  const target = useRef<AirHockeyInput | null>(null);
+  const target = useRef<Point | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let frame = 0;
     const send = () => {
-      if (active && target.current) sendInput(target.current);
+      const point = target.current;
+      if (active && point) sendInput({ targetX: point.x, targetY: point.y });
     };
     const track = (e: PointerEvent) => {
       if (!e.isPrimary) return;
@@ -26,7 +27,7 @@ export function useAirHockeyInput({ sendInput, active, side, canvasRef }: Option
       const rect = canvas.getBoundingClientRect();
       const layout = computeLayout(canvas.clientWidth, canvas.clientHeight, side);
       const { x, y } = screenToWorld(layout, e.clientX - rect.left, e.clientY - rect.top);
-      target.current = { targetX: x, targetY: y };
+      target.current = malletPosition(side, x, y);
       if (active && !frame) {
         frame = requestAnimationFrame(() => {
           frame = 0;
@@ -40,8 +41,8 @@ export function useAirHockeyInput({ sendInput, active, side, canvasRef }: Option
       track(e);
     };
     const stop = () => {
-      target.current = { stop: true };
-      send();
+      target.current = null;
+      if (active) sendInput({ stop: true });
     };
     const cancel = (e: PointerEvent) => {
       if (e.isPrimary) stop();
@@ -63,4 +64,5 @@ export function useAirHockeyInput({ sendInput, active, side, canvasRef }: Option
       window.removeEventListener('blur', stop);
     };
   }, [active, canvasRef, sendInput, side]);
+  return active ? target : null;
 }

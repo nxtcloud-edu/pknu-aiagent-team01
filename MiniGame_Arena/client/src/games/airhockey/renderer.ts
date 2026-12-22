@@ -84,6 +84,7 @@ export class AirHockeyRenderer {
     skins: ReadonlyMap<string, MalletSkin>,
     mySide: AirHockeySide,
     now: number,
+    pointer?: Point | null,
   ): void {
     const { canvas, ctx } = this;
     const width = canvas.clientWidth;
@@ -103,7 +104,7 @@ export class AirHockeyRenderer {
     if (state) this.track(state, skins, now);
 
     const layout = computeLayout(width, height, mySide);
-    if (now < this.shakeUntil) {
+    if (!pointer && now < this.shakeUntil) {
       const amount = this.shakePower * 8 * ((this.shakeUntil - now) / this.shakeMs);
       layout.cx += (Math.random() * 2 - 1) * amount;
       layout.cy += (Math.random() * 2 - 1) * amount;
@@ -121,12 +122,16 @@ export class AirHockeyRenderer {
 
     this.drawRipples(now);
     this.drawPuck(state.puck, now);
-    for (const p of state.players) this.drawMallet(p, skins.get(p.id));
+    // 내 말렛과 이름표만 서버 왕복·보간을 기다리지 않고 포인터에 맞춘다.
+    const players = pointer
+      ? state.players.map(p => skins.get(p.id)?.isMe ? { ...p, ...pointer } : p)
+      : state.players;
+    for (const p of players) this.drawMallet(p, skins.get(p.id));
     this.drawSparks(now);
 
     // 이름표·SMASH 글자는 화면 좌표로 그려 글자가 돌아가거나 흐려지지 않게 한다
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    for (const p of state.players) {
+    for (const p of players) {
       const skin = skins.get(p.id);
       if (!skin) continue;
       const pos = worldToScreen(layout, p.x, p.y);

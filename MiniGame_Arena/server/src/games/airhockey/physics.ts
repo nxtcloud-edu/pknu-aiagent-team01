@@ -1,6 +1,8 @@
 import {
   AIRHOCKEY as C,
   airHockeySide,
+  airHockeyCornerPush,
+  malletPosition,
   type AirHockeyInput,
   type AirHockeySide,
   type AirHockeyState,
@@ -107,8 +109,7 @@ export function createWorld(players: readonly { id: string; slot: PlayerSlot }[]
 export function applyInput(world: World, playerId: string, input: AirHockeyInput): void {
   const mallet = world.mallets.find((m) => m.id === playerId);
   if (!mallet) return;
-  mallet.target = 'stop' in input ? null : { x: input.targetX, y: input.targetY };
-  if (mallet.target) confineMallet(mallet.target, mallet.side);
+  mallet.target = 'stop' in input ? null : malletPosition(mallet.side, input.targetX, input.targetY);
   // 스매시 비활성화: if (input.smash) mallet.smashQueued = true;
 }
 
@@ -116,9 +117,22 @@ export function applyInput(world: World, playerId: string, input: AirHockeyInput
 export function stepWorld(world: World, dt: number): RoundOutcome | null {
   world.t += dt;
   // for (const mallet of world.mallets) startSmash(world, mallet);
-  const h = dt / C.SUBSTEPS;
-  for (let i = 0; i < C.SUBSTEPS; i++) {
-    for (const mallet of world.mallets) moveMallet(mallet, h);
+  // 매 틱에 목표까지 도착하되 한 번에 퍽 반지름의 절반보다 멀리 건너뛰지 않는다.
+  let steps: number = C.SUBSTEPS;
+  for (const m of world.mallets) {
+    const dx = m.target ? m.target.x - m.x : 0;
+    const dy = m.target ? m.target.y - m.y : 0;
+    m.vx = dx / dt;
+    m.vy = dy / dt;
+    steps = Math.max(steps, Math.ceil(Math.hypot(dx, dy) / (C.PUCK_RADIUS / 2)));
+  }
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    for (const m of world.mallets) {
+      if (!m.target) continue;
+      m.x = i === steps - 1 ? m.target.x : m.x + m.vx * h;
+      m.y = i === steps - 1 ? m.target.y : m.y + m.vy * h;
+    }
     if (world.puck.live) {
       movePuck(world, h);
       detectGoal(world);
@@ -162,36 +176,6 @@ export function stepWorld(world: World, dt: number): RoundOutcome | null {
 //   return len > 1e-6 ? [x / len, y / len] : [-side, 0];
 // }
 
-function moveMallet(m: Mallet, h: number): void {
-  const ox = m.x;
-  const oy = m.y;
-  if (m.target) {
-    const dx = m.target.x - ox;
-    const dy = m.target.y - oy;
-    const distance = Math.hypot(dx, dy);
-    // 매 서브스텝마다 남은 거리로 속도를 갱신하고, 마지막 이동은 목표에서 멈춘다.
-    const speed = Math.min(C.MALLET_MAX_SPEED, C.MALLET_BASE_SPEED + distance * C.MALLET_DISTANCE_GAIN);
-    const step = speed * h;
-    const k = distance > step ? step / distance : 1;
-    m.x += dx * k;
-    m.y += dy * k;
-  }
-  m.vx = (m.x - ox) / h;
-  m.vy = (m.y - oy) / h;
-}
-
-/** 말렛은 테이블 안, 자기 진영(센터라인 안쪽)에만 있을 수 있다 */
-function confineMallet(m: { x: number; y: number }, side: AirHockeySide): void {
-  const r = C.MALLET_RADIUS;
-  m.x = side < 0 ? clamp(m.x, -HX + r, -r) : clamp(m.x, r, HX - r);
-  m.y = clamp(m.y, -HY + r, HY - r);
-  const corner = cornerPush(m.x, m.y, r);
-  if (corner) {
-    m.x = corner.x;
-    m.y = corner.y;
-  }
-}
-
 function movePuck(world: World, h: number): void {
   const p = world.puck;
   const drag = Math.exp(-C.PUCK_DAMPING * h);
@@ -208,26 +192,11 @@ function movePuck(world: World, h: number): void {
   limitSpeed(p);
 }
 
-/** 반지름 r 인 원이 둥근 모서리 밖으로 나갔으면 되돌릴 위치와 바깥 방향 법선을 돌려준다 */
-function cornerPush(x: number, y: number, r: number): { x: number; y: number; nx: number; ny: number } | null {
-  const ix = HX - C.CORNER_RADIUS;
-  const iy = HY - C.CORNER_RADIUS;
-  if (Math.abs(x) <= ix || Math.abs(y) <= iy) return null;
-  const ox = Math.sign(x) * ix;
-  const oy = Math.sign(y) * iy;
-  const dist = Math.hypot(x - ox, y - oy);
-  const limit = C.CORNER_RADIUS - r;
-  if (dist <= limit) return null;
-  const nx = (x - ox) / dist;
-  const ny = (y - oy) / dist;
-  return { x: ox + nx * limit, y: oy + ny * limit, nx, ny };
-}
-
 /** 퍽과 테이블(벽·둥근 모서리·골대) 충돌. 골문 입구에는 벽이 없다 */
 function collideTable(world: World): void {
   const p = world.puck;
   const r = C.PUCK_RADIUS;
-  const corner = cornerPush(p.x, p.y, r);
+  const corner = airHockeyCornerPush(p.x, p.y, r);
   if (corner) {
     p.x = corner.x;
     p.y = corner.y;
