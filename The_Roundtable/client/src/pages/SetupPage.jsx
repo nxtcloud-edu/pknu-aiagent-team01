@@ -2,12 +2,12 @@ import { useState } from 'react';
 
 const MAX_RESUME = 5000;
 
-export default function SetupPage({ initial, connected, onSubmit }) {
+export default function SetupPage({ initial, onSubmit }) {
   const [form, setForm] = useState(
     initial ?? { company: '', role: '', resume: '', difficulty: 'normal' },
   );
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const valid = connected && form.company.trim() && form.role.trim() && form.resume.trim();
+  const valid = form.company.trim() && form.role.trim() && form.resume.trim();
 
   const submit = (e) => {
     e.preventDefault();

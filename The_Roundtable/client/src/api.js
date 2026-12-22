@@ -21,8 +21,9 @@ async function request(method, path, body) {
 }
 
 export const api = {
-  health: () => request('GET', '/health'),
-  connectKiro: () => request('POST', '/kiro/connect', {}),
+  loginStatus: () => request('GET', '/kiro/status'),
+  connectKiro: (provider) => request('POST', '/kiro/connect', { provider }),
+  logout: () => request('DELETE', '/kiro/session'),
   createInterview: (profile) => request('POST', '/interviews', profile),
   submitAnswer: (id, payload) => request('POST', `/interviews/${id}/answers`, payload),
   report: (id, payload) => request('POST', `/interviews/${id}/report`, payload),

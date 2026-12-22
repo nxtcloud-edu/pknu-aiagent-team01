@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
 export PORT=3002
+export ACP_WORKSPACE="$HOME/.local/state/the-roundtable/visitors"
 
 for cmd in node npm curl pm2; do
   command -v "$cmd" >/dev/null || { echo "$cmd 명령을 찾을 수 없습니다." >&2; exit 1; }
@@ -36,11 +37,6 @@ if ! supports_acp; then
   echo '이 CLI는 --workspace-trust를 지원하지 않습니다. 기존 서버를 유지합니다.' >&2
   exit 1
 fi
-if ! "$KIRO_CLI_PATH" whoami >/dev/null 2>&1; then
-  echo 'EC2 사용자 계정으로 Kiro 로그인을 완료하세요.'
-  "$KIRO_CLI_PATH" login --use-device-flow
-  "$KIRO_CLI_PATH" whoami >/dev/null
-fi
 
 npm ci --prefix client --include=dev
 npm run build --prefix client
@@ -57,7 +53,7 @@ fi
 for attempt in {1..15}; do
   if curl -fsS --max-time 2 "http://127.0.0.1:$PORT/api/health" 2>/dev/null | grep -q '"kiroConnected"'; then
     pm2 save
-    echo '서버가 준비되었습니다. 기존 사이트에서 새로고침한 뒤 Kiro AI 연결을 누르세요.'
+    echo '서버가 준비되었습니다. 사이트를 새로고침한 뒤 본인 Kiro 계정으로 로그인하세요.'
     exit 0
   fi
   sleep 1

@@ -3,7 +3,10 @@
 const messages = {
   KIRO_NOT_FOUND: '서버가 Kiro CLI를 찾지 못했습니다. 운영자에게 설치 경로 확인을 요청하세요.',
   KIRO_PERMISSION: '서버가 Kiro CLI를 실행할 권한이 없습니다.',
-  KIRO_LOGIN_REQUIRED: '서버의 Kiro 로그인이 필요합니다. 운영자가 로그인한 뒤 다시 연결하세요.',
+  KIRO_LOGIN_REQUIRED: '로그인이 만료됐습니다. 본인 Kiro 계정으로 다시 로그인하세요.',
+  KIRO_LOGIN_EXPIRED: '로그인 시간이 만료됐습니다. 새로 로그인을 시작하세요.',
+  KIRO_LOGIN_FAILED: 'Kiro 로그인을 완료하지 못했습니다. 계정과 인증 페이지를 확인한 뒤 다시 시도하세요.',
+  KIRO_PROFILE_ERROR: '독립된 Kiro 프로필을 준비하지 못해 로그인을 중단했습니다.',
   KIRO_INCOMPATIBLE: '서버의 Kiro CLI 또는 운영체제가 필요한 ACP 옵션을 지원하지 않습니다.',
   KIRO_NETWORK: '서버에서 Kiro 서비스에 접속하지 못했습니다. 잠시 후 다시 연결하세요.',
   KIRO_TIMEOUT: 'Kiro 연결 시간이 초과되었습니다. 잠시 후 다시 연결하세요.',

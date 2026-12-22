@@ -9,7 +9,7 @@ client (React + Vite, :5173) ──HTTP /api──▶ server (Express, :3002) �
 ## 준비
 
 - Node.js 20 이상
-- Kiro CLI 3.9 이상 설치 및 로그인 (`kiro-cli login`). 설정 파일의 MCP 서버 로딩도 제한하는 3.12 이상 권장.
+- Linux EC2에 Kiro CLI 3.12 이상 설치. 웹 IDE에서 공용 계정으로 로그인하지 않는다.
   `kiro-cli acp --help`에서 `--workspace-trust` 지원을 확인한다. [Kiro ACP 문서](https://kiro.dev/docs/cli/acp/)
 - 데스크톱 Chrome (Web Speech 음성 인식 사용)
 
@@ -20,12 +20,25 @@ cd server && npm install && npm start     # http://127.0.0.1:3002
 cd client && npm install && npm run dev   # http://localhost:5173
 ```
 
-브라우저에서 http://localhost:5173 을 열고 **Kiro AI 연결**을 누른다. 카메라·마이크 권한은 localhost 또는 HTTPS에서만 동작한다.
+브라우저에서 http://localhost:5173 또는 배포된 HTTPS 주소를 연다. 카메라·마이크 권한은 localhost 또는 HTTPS에서만 동작한다.
 
-서버 시작과 상태 확인(`GET /api/health`)은 Kiro를 실행하지 않는다. `ok`는 서버 상태, `kiroConnected`는 Kiro 연결 상태다.
-연결 버튼은 `POST /api/kiro/connect`에 JSON `{}`를 보낸다. 빈 세션을 열어 로그인을 확인하고 질문을 전송하지 않고 닫는다.
-연결은 서버 전체에서 공유하며, 프로세스가 종료되면 수동으로 다시 연결한다.
-로그인은 서버 터미널에서 별도로 진행한다. 아래 E2E 스크립트는 실행 시 연결을 요청한다.
+## 방문자 로그인
+
+1. 첫 화면에서 평소 Kiro에 사용하는 계정 유형을 선택한다.
+2. 새 탭의 [Kiro 기기 인증](https://kiro.dev/docs/getting-started/authentication/) 화면에서 직접 요청한 코드를 확인하고 승인한다. 코드와 링크를 공유하지 않는다.
+3. 기존 탭으로 돌아오면 면접 화면으로 전환된다. 공용 PC에서는 면접이 끝나면 로그아웃한다.
+
+이 기능은 EC2에서 방문자별 Kiro CLI를 실행한다. 사이트에서 비밀번호나 API 키를 받지 않는다.
+승인은 이 서버의 CLI에 본인의 Kiro 계정 사용 권한을 부여한다. 사용량은 해당 계정에 부과될 수 있다.
+브라우저별로 HttpOnly 쿠키를 발급하며 같은 브라우저 프로필의 탭들은 세션을 공유한다.
+서버에서 로그인 전용 임시 홈, 작업 공간, 면접 기록을 나눈다. 이전 로그인이 감지되면 연결을 거부한다.
+로그인 승인은 5분간 유효하다. 로그아웃, 면접 요청 없이 30분 경과, 로그인 후 2시간 경과, 정상 종료 시 프로필을 정리한다.
+창을 닫는 것만으로 즉시 로그아웃되지는 않는다.
+
+로그인 정보는 CLI가 EC2에 임시 보관한다. 모든 프로세스가 같은 OS 계정을 사용하므로 해당 계정에 접근하는 운영자는 파일을 읽을 수 있다.
+서버와 웹 IDE 접근자를 신뢰할 수 있는 실습 환경에서 사용한다. 프로필 폴더를 백업하거나 공개하지 않는다.
+배포 스크립트는 프로필을 저장소 밖 `~/.local/state/the-roundtable/visitors`에 만든다. 강제 종료로 남은 프로필은 서버 실행 중 생성 후 125분이 지난 것을 시작 시와 15분마다 확인해 삭제한다.
+불특정 다수에게 제공하려면 운영 환경에 맞는 사용자별 OS 격리와 자격 증명 관리가 필요하다.
 
 ## EC2 웹 IDE에서 실행
 
@@ -41,9 +54,8 @@ bash The_Roundtable/scripts/deploy-ec2.sh
 
 스크립트는 `~/.local/bin`을 먼저 확인한다. 필수 ACP 옵션이 없으면 Kiro CLI를 업데이트하고,
 여전히 지원하지 않거나 설치되어 있지 않으면 [공식 설치 프로그램](https://kiro.dev/downloads/)을 실행한다.
-로그인이 필요하면 터미널의 기기 인증 안내를 따른다. 인증 코드는 공유하지 않는다.
 빌드와 테스트 후 실행 파일의 절대 경로를 PM2에 전달해 3002번 서버만 재시작한다.
-진행 중인 면접은 초기화되며 Cloudflare 터널은 재시작하지 않는다. 배포 후 화면에서 **Kiro AI 연결**을 누른다.
+진행 중인 면접은 초기화되며 Cloudflare 터널은 재시작하지 않는다. 배포 후 사이트에서 새로고침한다.
 
 연결 실패 시 `pm2 logs roundtable --lines 30 --nostream`으로 최근 오류 코드를 확인한다.
 
@@ -51,7 +63,8 @@ bash The_Roundtable/scripts/deploy-ec2.sh
 |---|---|
 | `KIRO_INCOMPATIBLE` | `kiro-cli acp --help`의 `--workspace-trust` 옵션과 CLI 버전 |
 | `KIRO_NOT_FOUND`, `KIRO_PERMISSION` | PM2 실행 계정의 `command -v kiro-cli` 경로와 실행 권한 |
-| `KIRO_LOGIN_REQUIRED` | 같은 사용자로 `kiro-cli login --use-device-flow` 실행 후 다시 연결 |
+| `KIRO_LOGIN_REQUIRED` | 사이트에서 본인 계정으로 다시 로그인 |
+| `KIRO_PROFILE_ERROR` | 프로필 분리 실패. EC2의 사용자 디렉터리 및 CLI 환경 확인 |
 | `KIRO_NETWORK`, `KIRO_TIMEOUT` | EC2의 외부 통신과 Kiro 서비스 응답 상태 |
 
 ### 터미널에서 직접 실행
@@ -67,8 +80,8 @@ PORT=3002 npm start --prefix server
 ```
 
 Express가 빌드된 화면과 API를 함께 제공한다. 다른 터미널에서
-`curl -fsS http://127.0.0.1:3002/api/health`로 확인한다. 연결 버튼을 누르기 전에는
-`kiroConnected`가 `false`다. Kiro CLI 로그인도 같은 EC2 사용자로 진행한다.
+`curl -fsS http://127.0.0.1:3002/api/health`로 확인한다. 로그인하기 전에는
+`kiroConnected`가 `false`다. 웹 브라우저와 터미널은 쿠키를 공유하지 않으므로 브라우저 로그인 후에도 터미널의 응답은 `false`다.
 
 인증된 code-server의 포트 프록시를 사용할 수 있다면 웹 IDE 주소의 경로를
 `/proxy/3002/`로 바꿔 새 탭에서 연다. 마지막 슬래시를 포함한다.
@@ -89,7 +102,8 @@ cd server && node scripts/e2e.mjs        # 실행 중인 서버 + 실제 Kiro로
 |---|---|---|
 | `PORT` | 3002 | API 포트 |
 | `KIRO_CLI_PATH` | Linux에서는 `~/.local/bin/kiro-cli` 우선, 그 외 PATH | Kiro CLI 실행 파일 절대 경로 |
-| `ACP_WORKSPACE` | `server/.acp-workspace` | Kiro 세션 전용 빈 작업 디렉터리 |
+| `ACP_WORKSPACE` | `server/.acp-workspace` | 개인별 임시 프로필과 작업 공간의 상위 폴더 |
+| `MAX_VISITORS` | 3 | 동시 로그인 수 제한 (승인 대기 포함) |
 | `ACP_PROMPT_TIMEOUT_MS` | 120000 | Kiro 응답 제한 시간 |
 
 ## 구성
@@ -106,4 +120,4 @@ cd server && node scripts/e2e.mjs        # 실행 중인 서버 + 실제 Kiro로
 - 원본 영상·음성은 저장하지 않고 서버로 보내지 않는다.
 - Chrome 음성 인식은 음성을 Google 서버로 보내 텍스트로 변환한다. 장치 점검 화면에서 이를 안내한다.
 - Kiro에는 지원 정보, STT 텍스트, 측정 수치만 전달한다.
-- 면접 기록은 서버 메모리에만 있고 2시간 뒤 또는 서버 재시작 시 사라진다.
+- 면접 상태는 서버 메모리에 보관한다. Kiro CLI가 임시 프로필 안에 대화 기록을 저장할 수 있다.

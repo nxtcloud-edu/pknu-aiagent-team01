@@ -23,7 +23,13 @@ export class InterviewService {
     this.config = config;
     this.log = logger;
     this.interviews = new Map();
-    setInterval(() => this.#sweep(), 10 * 60 * 1000).unref();
+    this.sweepTimer = setInterval(() => this.#sweep(), 10 * 60 * 1000).unref();
+  }
+
+  dispose() {
+    clearInterval(this.sweepTimer);
+    this.interviews.clear();
+    this.acp.shutdown();
   }
 
   #sweep() {

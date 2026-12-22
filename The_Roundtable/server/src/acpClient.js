@@ -14,9 +14,10 @@ export class AcpError extends Error {
  * 프로세스 하나에 여러 세션(면접 1건 = 세션 1개)을 연다.
  */
 export class AcpClient {
-  constructor({ bin, cwd, logger = console, spawnProcess = spawn }) {
+  constructor({ bin, cwd, env, logger = console, spawnProcess = spawn }) {
     this.bin = bin;
     this.cwd = cwd;
+    this.env = env;
     this.log = logger;
     this.spawnProcess = spawnProcess;
     this.proc = null;
@@ -46,7 +47,7 @@ export class AcpClient {
       this.bin,
       // V3 엔진 + untrusted 워크스페이스: 훅·워크스페이스 에이전트·설정 파일 MCP 서버를 로드하지 않는다.
       ['acp', '--agent-engine=v3', '--workspace-trust=untrusted'],
-      { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true },
+      { cwd: this.cwd, env: this.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true },
     );
     this.proc = proc;
     this.ready = false;
@@ -138,7 +139,7 @@ export class AcpClient {
         this.collectors.set(sessionId, this.collectors.get(sessionId) + update.content.text);
       }
     } else if (update?.sessionUpdate === 'tool_call') {
-      this.log.warn(`[acp] agent attempted tool call: ${update.title ?? update.kind ?? 'unknown'}`);
+      this.log.warn('[acp] agent attempted tool call');
     }
   }
 
@@ -147,7 +148,7 @@ export class AcpClient {
     if (msg.method === 'session/request_permission') {
       const options = msg.params?.options ?? [];
       const reject = options.find((o) => o.kind === 'reject_once') ?? options.find((o) => o.kind === 'reject_always');
-      this.log.warn(`[acp] permission request rejected: ${msg.params?.toolCall?.title ?? 'unknown tool'}`);
+      this.log.warn('[acp] permission request rejected');
       this.#send({
         jsonrpc: '2.0',
         id: msg.id,
