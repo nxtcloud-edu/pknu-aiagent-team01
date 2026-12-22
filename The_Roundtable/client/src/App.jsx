@@ -150,7 +150,7 @@ export default function App() {
           <span>{kiroError || ({
             checking: 'Kiro AI 상태 확인 중…',
             offline: '면접을 시작하려면 Kiro AI를 연결하세요.',
-            connecting: 'Kiro AI 연결 중…',
+            connecting: 'Kiro 로그인과 면접 세션을 확인하고 있습니다…',
             connected: 'Kiro AI 연결됨',
           })[kiro]}</span>
           {kiro === 'offline' && (

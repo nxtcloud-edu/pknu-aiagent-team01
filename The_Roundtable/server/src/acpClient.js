@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
+import { classifyKiroError } from './kiroErrors.js';
 
 export class AcpError extends Error {
   constructor(message, code) {
@@ -13,12 +14,14 @@ export class AcpError extends Error {
  * 프로세스 하나에 여러 세션(면접 1건 = 세션 1개)을 연다.
  */
 export class AcpClient {
-  constructor({ bin, cwd, logger = console }) {
+  constructor({ bin, cwd, logger = console, spawnProcess = spawn }) {
     this.bin = bin;
     this.cwd = cwd;
     this.log = logger;
+    this.spawnProcess = spawnProcess;
     this.proc = null;
     this.ready = false;
+    this.generation = 0;
     this.starting = null;
     this.nextId = 1;
     this.pending = new Map(); // id -> { resolve, reject, timer }
@@ -39,7 +42,7 @@ export class AcpClient {
   }
 
   async #start() {
-    const proc = spawn(
+    const proc = this.spawnProcess(
       this.bin,
       // V3 엔진 + untrusted 워크스페이스: 훅·워크스페이스 에이전트·설정 파일 MCP 서버를 로드하지 않는다.
       ['acp', '--agent-engine=v3', '--workspace-trust=untrusted'],
@@ -48,10 +51,23 @@ export class AcpClient {
     this.proc = proc;
     this.ready = false;
 
-    proc.on('error', (err) => this.#onExit(proc, new AcpError(`kiro-cli 실행 실패: ${err.message}`, 'SPAWN_FAILED')));
-    proc.on('exit', (code) => this.#onExit(proc, new AcpError(`kiro-cli 프로세스 종료 (code ${code})`, 'PROCESS_EXITED')));
-    proc.stderr.on('data', (d) => this.log.warn('[kiro-cli]', String(d).trim()));
-    readline.createInterface({ input: proc.stdout }).on('line', (line) => this.#onLine(line));
+    let startupError;
+    proc.once('error', (err) => this.#onExit(proc, new AcpError('Kiro CLI 실행 실패', err.code || 'SPAWN_FAILED')));
+    // close 시점에는 stderr도 모두 전달되어, 옵션 오류와 인증 실패를 구분할 수 있다.
+    proc.once('close', (code, signal) => {
+      this.#onExit(proc, new AcpError(`Kiro CLI 종료 (${signal ?? code})`, startupError || 'PROCESS_EXITED'));
+    });
+    proc.stdin.on('error', (err) => {
+      if (this.proc !== proc || err.code === 'EPIPE') return;
+      this.#onExit(proc, new AcpError('Kiro CLI 입력 스트림 오류', 'PROCESS_EXITED'));
+      proc.kill();
+    });
+    readline.createInterface({ input: proc.stderr }).on('line', (line) => {
+      if (this.proc === proc && !this.ready) startupError ||= classifyKiroError(line);
+    });
+    readline.createInterface({ input: proc.stdout }).on('line', (line) => {
+      if (this.proc === proc) this.#onLine(line);
+    });
 
     const init = await this.#request(
       'initialize',
@@ -61,9 +77,14 @@ export class AcpClient {
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
         clientInfo: { name: 'the-roundtable', version: '0.1.0' },
       },
-      30_000,
+      45_000,
     );
+    // initialize는 로그아웃 상태에서도 성공할 수 있다. 질문 전송 없이 인증까지 확인한다.
+    const probeId = await this.#openSession();
+    await this.closeSession(probeId);
+    if (this.proc !== proc) throw new AcpError('Kiro CLI 연결 종료', 'PROCESS_EXITED');
     this.agentInfo = init?.agentInfo;
+    this.generation++;
     this.ready = true;
     this.log.info(`[acp] connected: ${this.agentInfo?.name ?? 'kiro'} ${this.agentInfo?.version ?? ''}`);
   }
@@ -72,12 +93,13 @@ export class AcpClient {
     if (this.proc !== proc) return;
     this.proc = null;
     this.ready = false;
+    this.agentInfo = null;
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);
       p.reject(err);
     }
     this.pending.clear();
-    this.log.warn(`[acp] ${err.message}`);
+    if (err.code !== 'SHUTDOWN') this.log.warn(`[acp] ${err.code} ${err.message}`);
   }
 
   #onLine(line) {
@@ -90,6 +112,7 @@ export class AcpClient {
       return;
     }
 
+    if (!msg || typeof msg !== 'object') return;
     if (msg.method && msg.id !== undefined) {
       this.#handleAgentRequest(msg);
     } else if (msg.method) {
@@ -99,8 +122,11 @@ export class AcpClient {
       if (!p) return;
       this.pending.delete(msg.id);
       clearTimeout(p.timer);
-      if (msg.error) p.reject(new AcpError(msg.error.message || 'ACP error', msg.error.code ?? 'RPC_ERROR'));
-      else p.resolve(msg.result);
+      if (msg.error) {
+        const code = msg.error.code === -32000 ? 'KIRO_LOGIN_REQUIRED' : classifyKiroError(msg.error.message);
+        p.reject(new AcpError(`${p.method} 실패 (RPC ${Number(msg.error.code)})`, code ?? 'RPC_ERROR'));
+        if (code === 'KIRO_LOGIN_REQUIRED' && this.ready) this.shutdown();
+      } else p.resolve(msg.result);
     }
   }
 
@@ -144,7 +170,7 @@ export class AcpClient {
         this.pending.delete(id);
         reject(new AcpError(`${method} 응답 시간 초과 (${timeoutMs}ms)`, 'TIMEOUT'));
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, method });
       try {
         this.#send({ jsonrpc: '2.0', id, method, params });
       } catch (err) {
@@ -157,6 +183,10 @@ export class AcpClient {
 
   async newSession() {
     if (!this.ready) throw new AcpError('Kiro AI를 먼저 연결하세요.', 'NOT_RUNNING');
+    return this.#openSession();
+  }
+
+  async #openSession() {
     const result = await this.#request('session/new', { cwd: this.cwd, mcpServers: [] }, 30_000);
     if (!result?.sessionId) throw new AcpError('session/new 응답에 sessionId가 없습니다.', 'BAD_RESPONSE');
     return result.sessionId;
@@ -189,7 +219,7 @@ export class AcpClient {
   }
 
   async closeSession(sessionId) {
-    if (!this.proc || !this.ready) return;
+    if (!this.proc) return;
     try {
       await this.#request('session/close', { sessionId }, 5_000);
     } catch {
@@ -198,6 +228,9 @@ export class AcpClient {
   }
 
   shutdown() {
-    this.proc?.kill();
+    const proc = this.proc;
+    if (!proc) return;
+    this.#onExit(proc, new AcpError('Kiro CLI 연결 해제', 'SHUTDOWN'));
+    proc.kill();
   }
 }

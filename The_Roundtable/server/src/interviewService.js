@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { AcpError } from './acpClient.js';
+import { connectionFailure } from './kiroErrors.js';
 import { SchemaError, extractJson, parseQuestion, parseCriticAndNext, parseCritique, parseEvaluation } from './schema.js';
 import { interviewerFirstPrompt, criticAndNextPrompt, criticOnlyPrompt, evaluatorPrompt, repairPrompt } from './prompts.js';
 import { buildAnswerMetrics, summarizeMeasurements } from './metrics.js';
@@ -54,7 +55,10 @@ export class InterviewService {
     let lastErr;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        if (!iv.acpSessionId) iv.acpSessionId = await this.acp.newSession();
+        if (!iv.acpSessionId || iv.generation !== this.acp.generation) {
+          iv.acpSessionId = await this.acp.newSession();
+          iv.generation = this.acp.generation;
+        }
         let text = await this.acp.prompt(iv.acpSessionId, prompt, this.config.promptTimeoutMs);
         try {
           return parse(extractJson(text));
@@ -66,8 +70,12 @@ export class InterviewService {
         }
       } catch (err) {
         lastErr = err;
-        this.log.warn(`[interview ${iv.id}] attempt ${attempt + 1} failed: ${err.code ?? ''} ${err.message}`);
-        if (err instanceof AcpError && ['PROCESS_EXITED', 'NOT_RUNNING'].includes(err.code)) {
+        this.log.warn(`[interview ${iv.id}] attempt ${attempt + 1} failed: ${err.code ?? err.name}`);
+        if (err.code === 'KIRO_LOGIN_REQUIRED') {
+          const failure = connectionFailure(err);
+          throw new HttpError(503, failure.error, failure.code);
+        }
+        if (err instanceof AcpError && ['PROCESS_EXITED', 'NOT_RUNNING', 'SHUTDOWN'].includes(err.code)) {
           iv.acpSessionId = null;
           throw new HttpError(503, 'Kiro AI를 다시 연결한 후 재시도하세요.', 'KIRO_DISCONNECTED');
         }
@@ -79,13 +87,10 @@ export class InterviewService {
         break;
       }
     }
-    if (lastErr instanceof AcpError && lastErr.code === 'SPAWN_FAILED') {
-      throw new HttpError(503, 'Kiro CLI를 실행할 수 없습니다. 서버에 kiro-cli 설치·로그인 상태를 확인하세요.', 'KIRO_UNAVAILABLE');
-    }
     if (lastErr instanceof AcpError && lastErr.code === 'TIMEOUT') {
       throw new HttpError(504, 'AI 응답 시간이 초과되었습니다. 다시 시도해 주세요.', 'KIRO_TIMEOUT');
     }
-    throw new HttpError(502, `AI 응답 처리에 실패했습니다: ${lastErr?.message ?? '알 수 없는 오류'}`, 'KIRO_FAILED');
+    throw new HttpError(502, 'AI 응답 처리에 실패했습니다. 다시 시도해 주세요.', 'KIRO_FAILED');
   }
 
   #publicQuestion(turn, total) {

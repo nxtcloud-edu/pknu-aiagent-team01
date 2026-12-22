@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { config } from './config.js';
-import { AcpClient } from './acpClient.js';
+import { AcpClient, AcpError } from './acpClient.js';
+import { connectionFailure } from './kiroErrors.js';
 import { InterviewService, HttpError } from './interviewService.js';
 
 fs.mkdirSync(config.acpWorkspace, { recursive: true });
@@ -35,8 +36,9 @@ app.post('/api/kiro/connect', route(async (req, res) => {
     await acp.connect();
     res.json({ ok: true, kiroConnected: true });
   } catch (err) {
-    console.warn('[acp] 연결 실패:', err.message);
-    res.status(503).json({ error: 'Kiro 연결 실패. 서버의 Kiro CLI 설치 및 로그인 상태를 확인하세요.' });
+    const failure = connectionFailure(err);
+    console.warn('[acp] 연결 실패', failure.code, err instanceof AcpError ? err.message : err.code);
+    res.status(failure.code === 'KIRO_TIMEOUT' ? 504 : 503).json(failure);
   }
 }));
 

@@ -12,7 +12,9 @@ async function request(method, path, body) {
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    if (data?.code === 'KIRO_DISCONNECTED') window.dispatchEvent(new Event('kiro-disconnected'));
+    if (['KIRO_DISCONNECTED', 'KIRO_LOGIN_REQUIRED'].includes(data?.code)) {
+      window.dispatchEvent(new Event('kiro-disconnected'));
+    }
     throw Object.assign(new Error(data?.error || `요청 실패 (${res.status})`), { code: data?.code, status: res.status });
   }
   return data;
