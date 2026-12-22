@@ -1,0 +1,198 @@
+import { randomBytes } from 'node:crypto';
+import {
+  isValidClientId,
+  normalizeRoomCode,
+  sanitizeNickname,
+  type Ack,
+  type CreateRoomRequest,
+  type JoinRoomRequest,
+  type JoinedPayload,
+} from '@arena/shared';
+import { isGameId } from '../games/registry';
+import { Room, type RoomChannel } from './Room';
+
+export interface RoomManagerOptions {
+  /** 연결이 끊긴 플레이어의 자리를 유지하는 시간 */
+  reconnectGraceMs?: number;
+  /** 빈 방을 지우기 전까지 기다리는 시간 (초대 링크가 바로 무효가 되지 않도록) */
+  emptyRoomTtlMs?: number;
+}
+
+interface Membership {
+  code: string;
+  playerId: string;
+}
+
+const fail = (error: string): Ack<never> => ({ ok: false, error });
+const createPlayerId = () => randomBytes(6).toString('base64url');
+
+export class RoomManager {
+  private readonly rooms = new Map<string, Room>();
+  /** socketId → 소속 방/플레이어 (한 연결은 한 방에만 있을 수 있다) */
+  private readonly sockets = new Map<string, Membership>();
+  /** playerId → 재접속 유예 타이머 */
+  private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** 방 코드 → 빈 방 삭제 타이머 */
+  private readonly cleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly channel: RoomChannel;
+  private readonly graceMs: number;
+  private readonly emptyTtlMs: number;
+
+  constructor(channel: RoomChannel, options: RoomManagerOptions = {}) {
+    this.channel = channel;
+    this.graceMs = options.reconnectGraceMs ?? 20_000;
+    this.emptyTtlMs = options.emptyRoomTtlMs ?? 5 * 60_000;
+  }
+
+  get size(): number {
+    return this.rooms.size;
+  }
+
+  create(socketId: string, req: CreateRoomRequest): Ack<JoinedPayload> {
+    const nickname = sanitizeNickname(req?.nickname);
+    if (!nickname) return fail('닉네임을 입력해 주세요.');
+    const gameId = req?.gameId;
+    if (!isGameId(gameId)) return fail('지원하지 않는 게임입니다.');
+    if (!isValidClientId(req?.clientId)) return fail('잘못된 요청입니다. 페이지를 새로고침해 주세요.');
+
+    this.leave(socketId);
+    const room = new Room(this.generateCode(), gameId, this.channel);
+    this.rooms.set(room.code, room);
+    return this.admit(room, socketId, nickname, req.clientId);
+  }
+
+  /** 코드로 참가. 같은 clientId 가 이미 그 방에 있으면(새로고침·재연결) 원래 자리로 복귀시킨다 */
+  join(socketId: string, req: JoinRoomRequest): Ack<JoinedPayload> {
+    const nickname = sanitizeNickname(req?.nickname);
+    if (!nickname) return fail('닉네임을 입력해 주세요.');
+    if (!isValidClientId(req?.clientId)) return fail('잘못된 요청입니다. 페이지를 새로고침해 주세요.');
+    const room = this.rooms.get(normalizeRoomCode(req?.code));
+    if (!room) return fail('방을 찾을 수 없어요. 방 코드나 초대 링크를 다시 확인해 주세요.');
+
+    const current = this.sockets.get(socketId);
+    if (current?.code === room.code) return { ok: true, data: { room: room.toState(), playerId: current.playerId } };
+    if (!room.findByClient(req.clientId) && room.isFull) return fail('방이 가득 찼어요.');
+
+    this.leave(socketId);
+    return this.admit(room, socketId, nickname, req.clientId);
+  }
+
+  /** 사용자가 직접 나감 → 즉시 퇴장 */
+  leave(socketId: string): void {
+    const membership = this.sockets.get(socketId);
+    if (!membership) return;
+    this.sockets.delete(socketId);
+    this.channel.unsubscribe(socketId, membership.code);
+    this.clearGrace(membership.playerId);
+
+    const room = this.rooms.get(membership.code);
+    if (!room) return;
+    room.removePlayer(membership.playerId);
+    this.scheduleCleanupIfEmpty(room);
+  }
+
+  /** 연결이 끊김 → 유예 시간 동안 자리를 유지하고, 그 안에 돌아오지 않으면 퇴장 */
+  disconnect(socketId: string): void {
+    const membership = this.sockets.get(socketId);
+    if (!membership) return;
+    this.sockets.delete(socketId);
+    const { code, playerId } = membership;
+    const room = this.rooms.get(code);
+    if (!room) return;
+
+    room.markDisconnected(playerId);
+    this.clearGrace(playerId);
+    this.graceTimers.set(
+      playerId,
+      setTimeout(() => {
+        this.graceTimers.delete(playerId);
+        const target = this.rooms.get(code);
+        if (!target || target.isConnected(playerId)) return;
+        target.removePlayer(playerId);
+        this.scheduleCleanupIfEmpty(target);
+      }, this.graceMs),
+    );
+  }
+
+  setReady(socketId: string, ready: boolean): void {
+    const membership = this.sockets.get(socketId);
+    if (membership) this.rooms.get(membership.code)?.setReady(membership.playerId, ready);
+  }
+
+  input(socketId: string, payload: unknown): void {
+    const membership = this.sockets.get(socketId);
+    if (membership) this.rooms.get(membership.code)?.handleInput(membership.playerId, payload);
+  }
+
+  dispose(): void {
+    for (const timer of this.graceTimers.values()) clearTimeout(timer);
+    for (const timer of this.cleanupTimers.values()) clearTimeout(timer);
+    for (const room of this.rooms.values()) room.dispose();
+    this.graceTimers.clear();
+    this.cleanupTimers.clear();
+    this.rooms.clear();
+    this.sockets.clear();
+  }
+
+  private admit(room: Room, socketId: string, nickname: string, clientId: string): Ack<JoinedPayload> {
+    this.cancelCleanup(room.code);
+    const returning = room.findByClient(clientId);
+
+    if (returning) {
+      this.clearGrace(returning.id);
+      const previous = room.socketOf(returning.id);
+      if (previous && previous !== socketId) {
+        // 같은 플레이어가 다른 탭에서 다시 들어옴 → 이전 탭은 방에서 내보낸다
+        this.sockets.delete(previous);
+        this.channel.kick(previous, room.code, {
+          kind: 'warn',
+          message: '다른 탭에서 같은 플레이어로 접속해서 이 탭은 방에서 나왔어요.',
+        });
+      }
+      this.sockets.set(socketId, { code: room.code, playerId: returning.id });
+      this.channel.subscribe(socketId, room.code);
+      room.reconnectPlayer(returning.id, socketId, nickname);
+      return { ok: true, data: { room: room.toState(), playerId: returning.id } };
+    }
+
+    const playerId = createPlayerId();
+    this.sockets.set(socketId, { code: room.code, playerId });
+    this.channel.subscribe(socketId, room.code);
+    room.addPlayer(playerId, nickname, clientId, socketId);
+    return { ok: true, data: { room: room.toState(), playerId } };
+  }
+
+  private scheduleCleanupIfEmpty(room: Room): void {
+    if (room.playerCount > 0) return;
+    room.dispose();
+    this.cancelCleanup(room.code);
+    this.cleanupTimers.set(
+      room.code,
+      setTimeout(() => {
+        this.cleanupTimers.delete(room.code);
+        if (room.playerCount === 0) this.rooms.delete(room.code);
+      }, this.emptyTtlMs),
+    );
+  }
+
+  private cancelCleanup(code: string): void {
+    const timer = this.cleanupTimers.get(code);
+    if (timer) clearTimeout(timer);
+    this.cleanupTimers.delete(code);
+  }
+
+  private clearGrace(playerId: string): void {
+    const timer = this.graceTimers.get(playerId);
+    if (timer) clearTimeout(timer);
+    this.graceTimers.delete(playerId);
+  }
+
+  /** 숫자 4자리 (0으로 시작하지 않음) */
+  private generateCode(): string {
+    for (let attempt = 0; attempt < 2000; attempt++) {
+      const code = String(1000 + Math.floor(Math.random() * 9000));
+      if (!this.rooms.has(code)) return code;
+    }
+    throw new Error('사용 가능한 방 코드가 없습니다.');
+  }
+}

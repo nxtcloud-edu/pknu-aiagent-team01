@@ -1,0 +1,27 @@
+{
+  "name": "minigame-arena",
+  "version": "0.1.0",
+  "private": true,
+  "description": "친구와 실시간으로 1:1 대결하는 웹 미니게임 플랫폼",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c magenta,cyan \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "npm run dev -w @arena/server",
+    "dev:client": "npm run dev -w @arena/client",
+    "build": "npm run build -w @arena/server && npm run build -w @arena/client",
+    "start": "npm run start -w @arena/server",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "smoke": "npm run smoke -w @arena/server"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,410 @@
+/**
+ * 서버 스모크 테스트 — 임의 포트로 서버를 띄우고 봇들이 실제 프로토콜로 플레이한다.
+ * [팽이 대전] 방 생성 → 잘못된 코드/정원 초과 거부 → 초대 링크로 참가 → 대전 → 서버 판정 → 재경기
+ * → 게임 중 재접속(같은 자리 복귀) → 유예 시간 초과 시 부전승 → 다른 탭 접속(자리 이전) → 빈 방 유지/삭제
+ * [에어하키] 물리 규칙(진영 제한·벽·골·서브·5골 승리·연장·시간 판정) → 봇 대전 → 점수가 담긴 서버 판정
+ * 실행: npm run smoke
+ */
+import { randomBytes } from 'node:crypto';
+import { io, type Socket } from 'socket.io-client';
+import {
+  AIRHOCKEY,
+  type AirHockeyInput,
+  type AirHockeySide,
+  type AirHockeyState,
+  type ClientToServerEvents,
+  type Notice,
+  type RoomState,
+  type ServerToClientEvents,
+  type SpinTopState,
+} from '@arena/shared';
+import { startServer } from '../src/app';
+import { applyInput, createWorld, snapshot, stepWorld, type World } from '../src/games/airhockey/physics';
+
+type Bot = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+const GRACE_MS = 1500;
+const EMPTY_TTL_MS = 2000;
+const server = await startServer({ port: 0, corsOrigin: '*', reconnectGraceMs: GRACE_MS, emptyRoomTtlMs: EMPTY_TTL_MS });
+const url = `http://localhost:${server.port}`;
+const newClientId = () => randomBytes(9).toString('hex');
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function connect(): Promise<Bot> {
+  const socket: Bot = io(url, { transports: ['websocket'], forceNew: true });
+  return new Promise((resolve, reject) => {
+    socket.once('connect', () => resolve(socket));
+    socket.once('connect_error', reject);
+  });
+}
+
+function waitFor<T>(bot: Bot, event: 'room:update' | 'room:notice' | 'room:left', match: (v: T) => boolean = () => true, timeoutMs = 8000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const handler = (value: T) => {
+      if (!match(value)) return;
+      clearTimeout(timer);
+      bot.off(event, handler as never);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      bot.off(event, handler as never);
+      reject(new Error(`${event} 대기 시간 초과`));
+    }, timeoutMs);
+    bot.on(event, handler as never);
+  });
+}
+
+const waitForRoom = (bot: Bot, match: (r: RoomState) => boolean, timeoutMs?: number) =>
+  waitFor<RoomState>(bot, 'room:update', match, timeoutMs);
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+const ok = (message: string) => console.log(`  ✔ ${message}`);
+
+const HX = AIRHOCKEY.TABLE_LENGTH / 2;
+const HY = AIRHOCKEY.TABLE_WIDTH / 2;
+
+/** 에어하키 물리를 실시간 없이 직접 돌려 규칙을 확인한다 */
+function checkAirHockeyRules(): void {
+  const C = AIRHOCKEY;
+  const STEP = 1 / C.TICK_RATE;
+  const fresh = () => createWorld([{ id: 'L', slot: 0 }, { id: 'R', slot: 1 }]);
+  const run = (world: World, sec: number) => {
+    for (let i = 0; i < Math.round(sec / STEP); i++) {
+      const outcome = stepWorld(world, STEP);
+      if (outcome) return outcome;
+    }
+    return null;
+  };
+  /** 오른쪽 말렛을 골문 앞에서 비켜 세운다 (입력이 없으면 그 자리에 머문다) */
+  const clearRightGoal = (world: World) => {
+    world.mallets[1].y = 200;
+  };
+
+  const bounds = fresh();
+  bounds.puck = { x: 400, y: 200, vx: 0, vy: 0, live: true };
+  applyInput(bounds, 'L', { x: 1, y: 0 });
+  run(bounds, 1.5);
+  assert(bounds.mallets[0].x <= -C.MALLET_RADIUS + 1e-6, `말렛이 센터라인을 넘음: x=${bounds.mallets[0].x}`);
+  applyInput(bounds, 'L', { x: -1, y: -1 });
+  run(bounds, 2);
+  const corner = Math.hypot(bounds.mallets[0].x + HX - C.CORNER_RADIUS, bounds.mallets[0].y + HY - C.CORNER_RADIUS);
+  assert(corner <= C.CORNER_RADIUS - C.MALLET_RADIUS + 1e-6, '말렛이 테이블 모서리 밖으로 나감');
+  ok('말렛은 자기 진영과 테이블 안에서만 움직임');
+
+  // 스매시: 퍽이 비스듬히(약 35°) 맞아도 누른 방향 쪽으로 보정되어 강하게 날아간다
+  const smash = fresh();
+  smash.mallets[0].x = -300;
+  smash.puck = { x: -200, y: 30, vx: 0, vy: 0, live: true };
+  applyInput(smash, 'L', { x: 1, y: 0, smash: true });
+  for (let i = 0; i < 30 && smash.hit.seq === 0; i++) stepWorld(smash, STEP);
+  const smashSpeed = Math.hypot(smash.puck.vx, smash.puck.vy);
+  const smashAngle = Math.abs((Math.atan2(smash.puck.vy, smash.puck.vx) * 180) / Math.PI);
+  assert(smash.hit.smash && Math.abs(smashSpeed - C.SMASH_PUCK_SPEED) < 15, `스매시 속도가 이상함: ${smashSpeed}`);
+  assert(smashAngle < 20, `스매시 방향이 입력 방향으로 보정되지 않음: ${smashAngle.toFixed(1)}°`);
+  applyInput(smash, 'L', { x: 0, y: 1, smash: true });
+  run(smash, STEP * 2);
+  assert(smash.mallets[0].smashTime === 0, '쿨다운 중인데 스매시가 또 나감');
+  run(smash, C.SMASH_COOLDOWN_SEC);
+  applyInput(smash, 'L', { x: 0, y: 1, smash: true });
+  run(smash, STEP);
+  assert(smash.mallets[0].smashTime > 0 && smash.mallets[0].smashY > 0, '쿨다운이 끝났는데 스매시가 안 나감');
+  ok(`스매시 → 퍽이 ${Math.round(smashSpeed)}px/s 로 누른 방향(${smashAngle.toFixed(0)}° 이내)으로, 쿨다운 ${C.SMASH_COOLDOWN_SEC}초`);
+
+  const wall = fresh();
+  wall.puck = { x: 0, y: 100, vx: 0, vy: 800, live: true };
+  run(wall, 0.4);
+  assert(wall.puck.vy < 0 && wall.puck.y <= HY - C.PUCK_RADIUS && wall.bounce.seq > 0, '퍽이 벽에서 튕기지 않음');
+  ok('퍽은 벽에서 튕겨 나옴');
+
+  const goal = fresh();
+  clearRightGoal(goal);
+  goal.puck = { x: 200, y: 10, vx: 900, vy: 0, live: true };
+  run(goal, 0.5);
+  assert(goal.mallets[0].score === 1 && !goal.puck.live && goal.goal.scorerId === 'L', '골 판정 실패');
+  run(goal, C.GOAL_PAUSE_SEC);
+  assert(goal.puck.live && goal.puck.x === C.SERVE_OFFSET && goal.puck.y === 0, '실점한 쪽에서 퍽이 다시 나오지 않음');
+  ok(`골 → ${C.GOAL_PAUSE_SEC}초 뒤 실점한 쪽 진영에서 퍽이 다시 나옴`);
+
+  let win = null;
+  for (let i = 0; i < C.WIN_SCORE && !win; i++) {
+    goal.puck = { x: 200, y: 10, vx: 900, vy: 0, live: true };
+    win = run(goal, 0.5 + C.GOAL_PAUSE_SEC);
+  }
+  assert(win?.winnerId === 'L' && win.reason === 'goal' && win.score[0] === C.WIN_SCORE, `목표 점수 승리 판정 실패: ${JSON.stringify(win)}`);
+  ok(`먼저 ${C.WIN_SCORE}골 → 승리 (${win.score.join(' : ')})`);
+
+  const overtime = fresh();
+  overtime.t = C.TIME_LIMIT_SEC - 0.05;
+  run(overtime, 0.1);
+  assert(overtime.overtime, '동점으로 시간이 끝났는데 연장전이 시작되지 않음');
+  overtime.mallets[0].y = 200;
+  overtime.puck = { x: -200, y: 0, vx: -900, vy: 0, live: true };
+  const golden = run(overtime, 3);
+  assert(golden?.winnerId === 'R' && golden.reason === 'goldengoal', `골든골 판정 실패: ${JSON.stringify(golden)}`);
+  ok('동점으로 시간 종료 → 골든골 연장전 → 먼저 넣은 쪽 승리');
+
+  const lead = fresh();
+  lead.mallets[0].score = 2;
+  lead.mallets[1].score = 1;
+  lead.t = C.TIME_LIMIT_SEC - 0.02;
+  const timeout = run(lead, 0.1);
+  assert(timeout?.winnerId === 'L' && timeout.reason === 'timeout', '시간 종료 판정승 실패');
+  const draw = fresh();
+  clearRightGoal(draw);
+  draw.mallets[1].score = 1;
+  draw.t = C.TIME_LIMIT_SEC - 0.05;
+  draw.puck = { x: HX - 1, y: 0, vx: 900, vy: 0, live: true };
+  run(draw, C.GOAL_PAUSE_SEC + 0.1);
+  assert(draw.overtime && draw.puck.live && snapshot(draw).timeLeft === C.OVERTIME_SEC, '동점 골 연출 중 연장 시간이 차감됨');
+  assert(!run(draw, C.OVERTIME_SEC - 0.2), '연장전이 일찍 끝남');
+  const drawn = run(draw, 0.3);
+  assert(drawn && drawn.winnerId === null && drawn.reason === 'timeout', '연장전 종료 무승부 실패');
+  ok('시간 종료 시 앞선 쪽 판정승, 연장전에도 골이 없으면 무승부');
+}
+
+/**
+ * 에어하키 봇 (방향 입력 + 스매시): 퍽이 자기 진영에 오면 퍽 뒤로 돌아가 오른쪽(P2) 골문 쪽으로 스매시한다.
+ * P1 봇에게는 슛이고 P2 봇에게는 자책골이다 — 자책골도 상대 득점인지 확인하면서 대전을 빨리 끝낸다.
+ */
+function pushRightInput(state: AirHockeyState, myId: string, side: AirHockeySide): AirHockeyInput {
+  const C = AIRHOCKEY;
+  const reach = C.MALLET_RADIUS + C.PUCK_RADIUS;
+  const me = state.players.find((p) => p.id === myId);
+  if (!me) return { x: 0, y: 0 };
+  const { puck } = state;
+  /** 목표 지점 쪽으로 움직이되 가까워지면 천천히 */
+  const toward = (tx: number, ty: number): AirHockeyInput => {
+    const dx = tx - me.x;
+    const dy = ty - me.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const k = Math.min(1, dist / 40) / dist;
+    return { x: dx * k, y: dy * k };
+  };
+  const mine = side < 0 ? puck.x <= 10 : puck.x > 10;
+  if (!puck.live || !mine) return toward(side * (HX - 90), side * 170); // 골문 앞은 비워 둔다
+
+  const len = Math.hypot(HX - puck.x, puck.y) || 1;
+  const ux = (HX - puck.x) / len;
+  const uy = -puck.y / len;
+  const bx = puck.x - ux * reach * 1.6; // 스매시를 걸 자리: 퍽 뒤로 조금 떨어진 곳
+  const by = puck.y - uy * reach * 1.6;
+  const ready = me.cooldown === 0;
+  const reachable = Math.abs(by) <= HY - C.MALLET_RADIUS && bx * side >= C.MALLET_RADIUS && Math.abs(bx) <= HX - C.MALLET_RADIUS;
+  if (!reachable) {
+    // 벽에 붙어 뒤로 못 가면 퍽을 향해 그냥 스매시
+    return { ...toward(puck.x, puck.y), smash: ready && Math.hypot(puck.x - me.x, puck.y - me.y) < reach * 3 };
+  }
+  if ((me.x - puck.x) * ux + (me.y - puck.y) * uy > -reach * 0.8) {
+    // 퍽보다 골문 쪽에 있으면 옆으로 돌아서 뒤로 간다
+    const s = (me.x - puck.x) * -uy + (me.y - puck.y) * ux >= 0 ? 1 : -1;
+    return toward(bx - uy * s * reach * 1.4, by + ux * s * reach * 1.4);
+  }
+  if (Math.hypot(me.x - bx, me.y - by) > 10) return toward(bx, by);
+  return { x: ux, y: uy, smash: ready };
+}
+
+try {
+  console.log('[팽이 대전]');
+  const a = await connect();
+  const b = await connect();
+  const idA = newClientId();
+  const idB = newClientId();
+
+  const created = await a.emitWithAck('room:create', { nickname: '봇A', gameId: 'spintop', clientId: idA });
+  assert(created.ok, '방 생성 실패');
+  const code = created.data.room.code;
+  const playerA = created.data.playerId;
+  assert(/^\d{4}$/.test(code), `방 코드가 숫자 4자리가 아님: ${code}`);
+  ok(`방 생성 (코드 ${code})`);
+
+  const wrong = await b.emitWithAck('room:join', { nickname: '봇B', code: '0000', clientId: idB });
+  assert(!wrong.ok, '존재하지 않는 코드가 허용됨');
+  ok(`잘못된 코드 거부: "${wrong.error}"`);
+
+  const joined = await b.emitWithAck('room:join', {
+    nickname: '봇B',
+    code: `http://192.168.0.2:5173/?room=${code}`,
+    clientId: idB,
+  });
+  assert(joined.ok && joined.data.room.players.length === 2, '초대 링크로 참가 실패');
+  const playerB = joined.data.playerId;
+  ok('초대 링크 전체를 코드로 붙여넣어도 참가');
+
+  const third = await connect();
+  const full = await third.emitWithAck('room:join', { nickname: '봇C', code, clientId: newClientId() });
+  assert(!full.ok, '3번째 플레이어가 입장함');
+  third.disconnect();
+  ok(`정원 초과 거부: "${full.error}"`);
+
+  let latest: SpinTopState | null = null;
+  a.on('game:state', (payload) => {
+    if (payload.gameId === 'spintop') latest = payload.state;
+  });
+
+  const playing = waitForRoom(a, (r) => r.status === 'playing');
+  a.emit('room:ready', true);
+  b.emit('room:ready', true);
+  await playing;
+  ok('둘 다 준비 → 카운트다운 → 게임 시작');
+
+  // 봇A: 상대를 쫓아가며 가까우면 돌진. 봇B: 가만히 있음
+  const brain = setInterval(() => {
+    const state = latest as SpinTopState | null;
+    const me = state?.players.find((p) => p.id === playerA);
+    const rival = state?.players.find((p) => p.id !== playerA);
+    if (!me || !rival) return;
+    const dx = rival.x - me.x;
+    const dy = rival.y - me.y;
+    const len = Math.hypot(dx, dy) || 1;
+    a.emit('game:input', { gameId: 'spintop', input: { x: dx / len, y: dy / len, dash: me.cooldown === 0 && len < 220 } });
+  }, 100);
+  const finished = await waitForRoom(a, (r) => r.status === 'finished', 75_000);
+  clearInterval(brain);
+  const result = finished.lastResult;
+  assert(result, '결과가 없음');
+  const winner = finished.players.find((p) => p.id === result.winnerId);
+  ok(`서버 판정: ${winner ? `${winner.nickname} 승리` : '무승부'} (${result.reason})`);
+
+  const rematch = waitForRoom(a, (r) => r.status === 'playing' && r.round === 2);
+  a.emit('room:ready', true);
+  b.emit('room:ready', true);
+  await rematch;
+  ok('재경기 시작 (라운드 2)');
+
+  // 게임 중 B 연결 끊김 → 자리 유지 → 같은 clientId 로 재접속하면 같은 자리로 복귀
+  const offline = waitForRoom(a, (r) => r.players.some((p) => p.id === playerB && !p.connected));
+  b.disconnect();
+  const whileOffline = await offline;
+  assert(whileOffline.status === 'playing', '연결이 끊기자마자 게임이 끝남');
+  const b2 = await connect();
+  const resumed = await b2.emitWithAck('room:join', { nickname: '봇B', code, clientId: idB });
+  assert(resumed.ok && resumed.data.playerId === playerB, '재접속했는데 다른 플레이어로 들어감');
+  assert(resumed.data.room.status === 'playing', '재접속 후 게임이 이어지지 않음');
+  ok('게임 중 연결 끊김 → 같은 자리로 재접속, 게임 계속');
+
+  // 유예 시간 안에 돌아오지 않으면 부전승
+  const forfeit = waitForRoom(a, (r) => r.status === 'waiting' && r.players.length === 1, GRACE_MS + 4000);
+  b2.disconnect();
+  const afterForfeit = await forfeit;
+  assert(afterForfeit.lastResult?.reason === 'forfeit' && afterForfeit.lastResult.winnerId === playerA, '부전승 처리 안 됨');
+  ok(`재접속 유예(${GRACE_MS / 1000}초) 초과 → 부전승 + 대기실 복귀`);
+
+  // A 와 같은 clientId 를 가진 다른 탭 → 자리 이전, 기존 탭은 room:left
+  const tab2 = await connect();
+  const kicked = waitFor<Notice>(a, 'room:left');
+  const takeover = await tab2.emitWithAck('room:join', { nickname: '봇A', code, clientId: idA });
+  assert(takeover.ok && takeover.data.playerId === playerA, '다른 탭이 같은 자리를 이어받지 못함');
+  await kicked;
+  const winsKept = takeover.data.room.players.find((p) => p.id === playerA)?.wins ?? 0;
+  assert(winsKept >= 1, '전적이 유지되지 않음');
+  ok(`같은 플레이어가 다른 탭에서 접속 → 자리·전적(${winsKept}승) 이전, 이전 탭은 방에서 나감`);
+
+  // 모두 나가도 빈 방은 잠시 유지 → 초대 링크로 늦게 와도 입장 가능
+  tab2.emit('room:leave');
+  await delay(300);
+  const late = await connect();
+  const lateJoin = await late.emitWithAck('room:join', { nickname: '늦은봇', code, clientId: newClientId() });
+  assert(lateJoin.ok, '빈 방이 바로 삭제됨');
+  ok('모두 나간 직후에도 같은 코드로 입장 가능');
+  late.emit('room:leave');
+  await delay(EMPTY_TTL_MS + 500);
+  const tooLate = await late.emitWithAck('room:join', { nickname: '늦은봇', code, clientId: newClientId() });
+  assert(!tooLate.ok, '빈 방이 삭제되지 않음');
+  ok(`빈 방은 ${EMPTY_TTL_MS / 1000}초 뒤 삭제`);
+
+  for (const bot of [a, tab2, late]) bot.disconnect();
+
+  console.log('\n[에어하키]');
+  checkAirHockeyRules();
+
+  const h1 = await connect();
+  const h2 = await connect();
+  const hockey = await h1.emitWithAck('room:create', { nickname: '하키봇1', gameId: 'airhockey', clientId: newClientId() });
+  assert(hockey.ok && hockey.data.room.gameId === 'airhockey', '에어하키 방 생성 실패');
+  const hockeyCode = hockey.data.room.code;
+  const hockeyJoin = await h2.emitWithAck('room:join', { nickname: '하키봇2', code: hockeyCode, clientId: newClientId() });
+  assert(hockeyJoin.ok, '에어하키 방 참가 실패');
+  const bots = [
+    { socket: h1, id: hockey.data.playerId, side: -1 as AirHockeySide },
+    { socket: h2, id: hockeyJoin.data.playerId, side: 1 as AirHockeySide },
+  ];
+  ok(`에어하키 방 생성·참가 (코드 ${hockeyCode})`);
+
+  let table: AirHockeyState | null = null;
+  let snapshots = 0;
+  let firstAt = 0;
+  let lastAt = 0;
+  let smashHits = 0;
+  h1.on('game:state', (payload) => {
+    if (payload.gameId !== 'airhockey') return;
+    const { hit } = payload.state;
+    if (table && hit.seq > table.hit.seq && hit.smash) smashHits += 1;
+    table = payload.state;
+    if (payload.state.t > 0) {
+      lastAt = performance.now();
+      if (snapshots++ === 0) firstAt = lastAt;
+    }
+  });
+
+  const hockeyPlaying = waitForRoom(h1, (r) => r.status === 'playing');
+  h1.emit('room:ready', true);
+  h2.emit('room:ready', true);
+  await hockeyPlaying;
+  const start = table as AirHockeyState | null;
+  assert(start && start.players.length === 2 && start.puck.x === 0 && start.puck.y === 0, '에어하키 시작 상태가 이상함');
+  ok('둘 다 준비 → 카운트다운 → 센터에 퍽을 놓고 시작');
+
+  // 잘못된 입력은 멈춤으로 처리하거나 무시하고 서버가 계속 돌아가야 한다
+  h2.emit('game:input', { gameId: 'airhockey', input: { x: 'a', y: Infinity, smash: 'yes' } } as never);
+  h2.emit('game:input', { gameId: 'airhockey', input: null } as never);
+  h2.emit('game:input', { gameId: 'spintop', input: { x: 1, y: 0, dash: true } });
+
+  const brains = bots.map((bot) =>
+    setInterval(() => {
+      const state = table as AirHockeyState | null;
+      if (state) bot.socket.emit('game:input', { gameId: 'airhockey', input: pushRightInput(state, bot.id, bot.side) });
+    }, 50),
+  );
+  const startedAt = performance.now();
+  const hockeyDone = await waitForRoom(h1, (r) => r.status === 'finished', 60_000);
+  brains.forEach(clearInterval);
+  const hockeyResult = hockeyDone.lastResult;
+  const hockeyWinner = hockeyDone.players.find((p) => p.id === hockeyResult?.winnerId);
+  assert(hockeyResult?.score, '에어하키 결과에 최종 점수가 없음');
+  assert(
+    hockeyResult.reason === 'goal' && hockeyWinner?.id === bots[0].id && hockeyResult.score[0] === AIRHOCKEY.WIN_SCORE,
+    `에어하키 판정이 예상과 다름: ${JSON.stringify(hockeyResult)}`,
+  );
+  const final = table as AirHockeyState | null;
+  assert(final && final.players.map((p) => p.score).join() === hockeyResult.score.join(), '마지막 상태와 결과 점수가 다름');
+  assert(hockeyWinner.wins === 1, '승자의 전적이 오르지 않음');
+  assert(smashHits > 0, '봇이 스매시로 한 번도 치지 못함');
+  const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);
+  ok(
+    `봇 대전 ${seconds}초: ${hockeyWinner.nickname} 승리 ${hockeyResult.score.join(' : ')} (스매시 ${smashHits}회, 자책골 포함, 서버 판정 ${hockeyResult.reason})`,
+  );
+  const interval = snapshots > 1 ? (lastAt - firstAt) / (snapshots - 1) : NaN;
+  ok(`상태 스냅샷 ${snapshots}개 수신, 평균 간격 ${interval.toFixed(1)}ms`);
+
+  const rematchPlaying = waitForRoom(h1, (r) => r.status === 'playing' && r.round === hockeyDone.round + 1);
+  h1.emit('room:ready', true);
+  h2.emit('room:ready', true);
+  const hockeyRematch = await rematchPlaying;
+  const reset = table as AirHockeyState | null;
+  assert(hockeyRematch.lastResult === null && hockeyRematch.players[0].wins === 1, '재경기에서 이전 결과나 누적 승수가 잘못됨');
+  assert(reset && reset.goal.seq === 0 && reset.players.every((p) => p.score === 0), '재경기에서 득점이 초기화되지 않음');
+  ok('에어하키 재경기 → 라운드 점수는 0 대 0, 누적 승수는 유지');
+
+  h1.emit('room:leave');
+  h2.emit('room:leave');
+  await delay(100);
+  for (const bot of [h1, h2]) bot.disconnect();
+  console.log('\nSMOKE TEST PASSED');
+  process.exit(0);
+} catch (err) {
+  console.error('\nSMOKE TEST FAILED:', err);
+  process.exit(1);
+}
