@@ -170,7 +170,7 @@ export default function App() {
         />
       )}
       {step === 'interview' && creation.data && (
-        <InterviewPage interview={creation.data} session={session} onFinish={handleFinish} />
+        <InterviewPage interview={creation.data} session={session} difficulty={profile.difficulty} onFinish={handleFinish} />
       )}
       {step === 'report' && creation.data && (
         <ReportPage interviewId={creation.data.id} faceStatus={session?.faceStatus} onRestart={handleRestart} />

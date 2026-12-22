@@ -31,26 +31,37 @@ export const hasKoreanVoice = async () => ttsSupported() && Boolean(await korean
  * 텍스트를 읽고 끝나면 resolve. Chrome은 긴 발화를 중간에 끊는 문제가 있어 문장 단위로 나눠 읽는다.
  * onend가 오지 않는 경우를 대비해 문장 길이에 비례한 안전 타임아웃을 둔다.
  */
-export async function speak(text) {
+let generation = 0;
+let stopChunk;
+
+export async function speak(text, onSpeech) {
   if (!ttsSupported() || !text) return;
+  cancelSpeech();
+  const current = generation;
   const voice = await koreanVoice();
-  speechSynthesis.cancel();
   const chunks = text.match(/[^.?!。]+[.?!。]*/g)?.map((s) => s.trim()).filter(Boolean) ?? [text];
   for (const chunk of chunks) {
+    if (generation !== current) return;
     const ok = await new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(chunk);
       u.lang = 'ko-KR';
       if (voice) u.voice = voice;
       u.rate = 1.02;
-      const timer = setTimeout(() => resolve(true), 4000 + chunk.length * 220);
-      u.onend = () => {
+      const finish = (ok) => {
         clearTimeout(timer);
-        resolve(true);
+        u.onstart = u.onboundary = u.onend = u.onerror = u.onpause = u.onresume = null;
+        stopChunk = null;
+        onSpeech?.(null);
+        resolve(ok);
       };
-      u.onerror = (e) => {
-        clearTimeout(timer);
-        resolve(e.error !== 'interrupted' && e.error !== 'canceled');
+      stopChunk = () => finish(false);
+      const timer = setTimeout(cancelSpeech, 4000 + chunk.length * 220);
+      u.onstart = u.onresume = u.onboundary = (event) => {
+        onSpeech?.({ text: chunk, index: event.charIndex || 0, start: performance.now() });
       };
+      u.onpause = () => onSpeech?.(null);
+      u.onend = () => finish(true);
+      u.onerror = (e) => finish(e.error !== 'interrupted' && e.error !== 'canceled');
       speechSynthesis.speak(u);
     });
     if (!ok) return; // 취소됨
@@ -58,6 +69,8 @@ export async function speak(text) {
 }
 
 export function cancelSpeech() {
+  generation++;
+  stopChunk?.();
   if (ttsSupported()) speechSynthesis.cancel();
 }
 

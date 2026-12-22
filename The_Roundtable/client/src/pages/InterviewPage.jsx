@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { SpeechActivity, SPEECH_THRESHOLD_DB } from '../lib/media.js';
 import { cancelSpeech, describeSttError, Recognizer, speak } from '../lib/speech.js';
@@ -14,6 +14,7 @@ const PHASE_LABEL = {
   finishing: '답변 정리 중',
   review: '답변 확인',
   analyzing: '분석 중',
+  closing: '면접 종료',
   error: '오류',
 };
 
@@ -22,7 +23,16 @@ const fmt = (ms) => {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 
-export default function InterviewPage({ interview, session, onFinish }) {
+const Interviewer = lazy(() => import('../Interviewer.jsx'));
+
+class SceneBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+export default function InterviewPage({ interview, session, difficulty, onFinish }) {
+  const speech = useRef(null);
   const [voice, setVoice] = useState(session.mode === 'voice');
   const [question, setQuestion] = useState(interview.question);
   const [phase, setPhase] = useState('speaking');
@@ -98,7 +108,7 @@ export default function InterviewPage({ interview, session, onFinish }) {
     const token = {};
     r.current.speakToken = token;
     cancelSpeech();
-    speak(text).finally(() => {
+    speak(text, (event) => { speech.current = event; }).finally(() => {
       if (mounted.current && r.current.speakToken === token) then();
     });
   }, []);
@@ -178,7 +188,7 @@ export default function InterviewPage({ interview, session, onFinish }) {
       const res = await api.submitAnswer(interview.id, { index: question.index, ...payload });
       if (!mounted.current) return;
       r.current.answered = question.index;
-      if (res.done) onFinish(question.index);
+      if (res.done) closeInterview(question.index);
       else setQuestion(res.question);
     } catch (err) {
       if (!mounted.current) return;
@@ -215,19 +225,26 @@ export default function InterviewPage({ interview, session, onFinish }) {
     submit({ transcript, inputMode: 'voice', metrics });
   };
 
+  const closeInterview = (count) => {
+    setPhase('closing');
+    setTimeout(() => {
+      if (mounted.current) onFinish(count);
+    }, 700);
+  };
+
   const endInterview = async () => {
     if (!window.confirm('면접을 종료할까요? 지금까지 답변한 문항으로 평가합니다.')) return;
     cancelSpeech();
     r.current.speakToken = null;
     await pauseCapture();
-    onFinish(r.current.answered);
+    closeInterview(r.current.answered);
   };
 
   const recommendedMs = question.recommendedSec * 1000;
   const over = elapsed > recommendedMs;
   const progress = Math.min(100, (elapsed / recommendedMs) * 100);
   const interviewerTalking = phase === 'speaking' || phase === 'replaying';
-  const busy = phase === 'analyzing' || phase === 'finishing';
+  const busy = phase === 'analyzing' || phase === 'finishing' || phase === 'closing';
 
   return (
     <main className="room">
@@ -241,9 +258,15 @@ export default function InterviewPage({ interview, session, onFinish }) {
 
       <section className="tiles">
         <div className={`tile interviewer ${interviewerTalking ? 'talking' : ''} ${busy ? 'thinking' : ''}`}>
-          <div className="avatar">AI</div>
-          <strong>AI 면접관</strong>
-          <span>{interviewerTalking ? '질문하는 중…' : busy ? '답변을 검토하는 중…' : phase === 'recording' ? '듣고 있습니다' : '답변을 기다리는 중'}</span>
+          <SceneBoundary fallback={<div className="avatar">AI</div>}>
+            <Suspense fallback={<div className="avatar">AI</div>}>
+              <Interviewer speech={speech} phase={phase} pressure={difficulty === 'pressure'} />
+            </Suspense>
+          </SceneBoundary>
+          <div className="speaker-label">
+            <strong>AI 면접관</strong>
+            <span>{phase === 'closing' ? '수고하셨습니다' : interviewerTalking ? '질문하는 중…' : busy ? '답변을 검토하는 중…' : phase === 'recording' ? '듣고 있습니다' : '답변을 기다리는 중'}</span>
+          </div>
         </div>
         <div className="tile me">
           <video ref={videoRef} autoPlay playsInline muted />
@@ -332,7 +355,7 @@ export default function InterviewPage({ interview, session, onFinish }) {
             <button className="btn primary" type="button" onClick={finishAnswer}>답변 완료</button>
           )}
           {(phase === 'speaking' || phase === 'replaying') && <button className="btn primary" type="button" disabled>질문 재생 중</button>}
-          {busy && <button className="btn primary" type="button" disabled>{phase === 'finishing' ? '정리 중' : '분석 중'}</button>}
+          {busy && <button className="btn primary" type="button" disabled>{PHASE_LABEL[phase]}</button>}
         </div>
       </section>
 
