@@ -17,10 +17,8 @@ interface Mallet {
   /** 실제로 움직인 속도. 퍽을 칠 때의 힘이 된다 */
   vx: number;
   vy: number;
-  /** 입력 방향 */
-  ix: number;
-  iy: number;
-  smashQueued: boolean;
+  target: { x: number; y: number } | null;
+  // smashQueued: boolean;
   /** 스매시 돌진이 남은 시간(초)과 방향 */
   smashTime: number;
   smashX: number;
@@ -84,9 +82,8 @@ export function createWorld(players: readonly { id: string; slot: PlayerSlot }[]
         y: 0,
         vx: 0,
         vy: 0,
-        ix: 0,
-        iy: 0,
-        smashQueued: false,
+        target: null,
+        // smashQueued: false,
         smashTime: 0,
         smashX: -side,
         smashY: 0,
@@ -110,16 +107,15 @@ export function createWorld(players: readonly { id: string; slot: PlayerSlot }[]
 export function applyInput(world: World, playerId: string, input: AirHockeyInput): void {
   const mallet = world.mallets.find((m) => m.id === playerId);
   if (!mallet) return;
-  const len = Math.hypot(input.x, input.y);
-  mallet.ix = len > 1 ? input.x / len : input.x;
-  mallet.iy = len > 1 ? input.y / len : input.y;
-  if (input.smash) mallet.smashQueued = true;
+  mallet.target = 'stop' in input ? null : { x: input.targetX, y: input.targetY };
+  if (mallet.target) confineMallet(mallet.target, mallet.side);
+  // 스매시 비활성화: if (input.smash) mallet.smashQueued = true;
 }
 
 /** 한 스텝 진행. 결과가 확정되면(골 연출이 끝난 뒤) RoundOutcome 을 반환 */
 export function stepWorld(world: World, dt: number): RoundOutcome | null {
   world.t += dt;
-  for (const mallet of world.mallets) startSmash(world, mallet);
+  // for (const mallet of world.mallets) startSmash(world, mallet);
   const h = dt / C.SUBSTEPS;
   for (let i = 0; i < C.SUBSTEPS; i++) {
     for (const mallet of world.mallets) moveMallet(mallet, h);
@@ -143,55 +139,51 @@ export function stepWorld(world: World, dt: number): RoundOutcome | null {
   return world.pending && world.endIn <= 0 ? world.pending : null;
 }
 
-/** 스매시 요청 처리: 쿨다운이 끝났으면 돌진을 시작한다 */
-function startSmash(world: World, m: Mallet): void {
-  if (!m.smashQueued) return;
-  m.smashQueued = false;
-  if (m.cooldown > 0) return;
-  [m.smashX, m.smashY] = smashDirection(world, m);
-  m.smashTime = C.SMASH_DURATION_SEC;
-  m.cooldown = C.SMASH_COOLDOWN_SEC;
-}
-
-/** 누르고 있는 방향 → 없으면 퍽 쪽 → 퍽이 없으면 상대 골문 쪽 */
-function smashDirection(world: World, m: Mallet): [number, number] {
-  if (Math.hypot(m.ix, m.iy) > 0.1) return normalize(m.ix, m.iy, m.side);
-  const p = world.puck;
-  if (p.live) return normalize(p.x - m.x, p.y - m.y, m.side);
-  return [-m.side, 0];
-}
-
-function normalize(x: number, y: number, side: AirHockeySide): [number, number] {
-  const len = Math.hypot(x, y);
-  return len > 1e-6 ? [x / len, y / len] : [-side, 0];
-}
+// /** 스매시 요청 처리: 쿨다운이 끝났으면 돌진을 시작한다 */
+// function startSmash(world: World, m: Mallet): void {
+//   if (!m.smashQueued) return;
+//   m.smashQueued = false;
+//   if (m.cooldown > 0) return;
+//   [m.smashX, m.smashY] = smashDirection(world, m);
+//   m.smashTime = C.SMASH_DURATION_SEC;
+//   m.cooldown = C.SMASH_COOLDOWN_SEC;
+// }
+//
+// /** 누르고 있는 방향 → 없으면 퍽 쪽 → 퍽이 없으면 상대 골문 쪽 */
+// function smashDirection(world: World, m: Mallet): [number, number] {
+//   if (Math.hypot(m.ix, m.iy) > 0.1) return normalize(m.ix, m.iy, m.side);
+//   const p = world.puck;
+//   if (p.live) return normalize(p.x - m.x, p.y - m.y, m.side);
+//   return [-m.side, 0];
+// }
+//
+// function normalize(x: number, y: number, side: AirHockeySide): [number, number] {
+//   const len = Math.hypot(x, y);
+//   return len > 1e-6 ? [x / len, y / len] : [-side, 0];
+// }
 
 function moveMallet(m: Mallet, h: number): void {
-  m.cooldown = Math.max(0, m.cooldown - h);
-  let vx: number;
-  let vy: number;
-  if (m.smashTime > 0) {
-    m.smashTime = Math.max(0, m.smashTime - h);
-    vx = m.smashX * C.SMASH_SPEED;
-    vy = m.smashY * C.SMASH_SPEED;
-  } else {
-    const k = 1 - Math.exp(-C.MALLET_RESPONSE * h);
-    vx = m.vx + (m.ix * C.MALLET_SPEED - m.vx) * k;
-    vy = m.vy + (m.iy * C.MALLET_SPEED - m.vy) * k;
-  }
   const ox = m.x;
   const oy = m.y;
-  m.x += vx * h;
-  m.y += vy * h;
-  confineMallet(m);
+  if (m.target) {
+    const dx = m.target.x - ox;
+    const dy = m.target.y - oy;
+    const distance = Math.hypot(dx, dy);
+    // 매 서브스텝마다 남은 거리로 속도를 갱신하고, 마지막 이동은 목표에서 멈춘다.
+    const speed = Math.min(C.MALLET_MAX_SPEED, C.MALLET_BASE_SPEED + distance * C.MALLET_DISTANCE_GAIN);
+    const step = speed * h;
+    const k = distance > step ? step / distance : 1;
+    m.x += dx * k;
+    m.y += dy * k;
+  }
   m.vx = (m.x - ox) / h;
   m.vy = (m.y - oy) / h;
 }
 
 /** 말렛은 테이블 안, 자기 진영(센터라인 안쪽)에만 있을 수 있다 */
-function confineMallet(m: Mallet): void {
+function confineMallet(m: { x: number; y: number }, side: AirHockeySide): void {
   const r = C.MALLET_RADIUS;
-  m.x = m.side < 0 ? clamp(m.x, -HX + r, -r) : clamp(m.x, r, HX - r);
+  m.x = side < 0 ? clamp(m.x, -HX + r, -r) : clamp(m.x, r, HX - r);
   m.y = clamp(m.y, -HY + r, HY - r);
   const corner = cornerPush(m.x, m.y, r);
   if (corner) {
@@ -308,6 +300,7 @@ function collideMallet(world: World, m: Mallet): void {
   const hitX = m.x + nx * C.MALLET_RADIUS;
   const hitY = m.y + ny * C.MALLET_RADIUS;
 
+  /* 스매시 타격 비활성화
   if (m.smashTime > 0 && nx * m.smashX + ny * m.smashY > 0) {
     const ax = nx * (1 - C.SMASH_AIM) + m.smashX * C.SMASH_AIM;
     const ay = ny * (1 - C.SMASH_AIM) + m.smashY * C.SMASH_AIM;
@@ -318,10 +311,13 @@ function collideMallet(world: World, m: Mallet): void {
     world.hit = { seq: world.hit.seq + 1, x: hitX, y: hitY, power: 1, smash: true };
     return;
   }
+  */
 
   const approach = (p.vx - m.vx) * nx + (p.vy - m.vy) * ny;
   if (approach >= 0) return; // 이미 멀어지는 중
-  const impulse = -(1 + C.MALLET_RESTITUTION) * approach;
+  // 퍽을 밀어내는 말렛의 속도만 증폭해 정지한 말렛의 반발력은 유지한다.
+  const strike = Math.max(0, m.vx * nx + m.vy * ny);
+  const impulse = (1 + C.MALLET_RESTITUTION) * (-approach + strike * (C.PUCK_HIT_MULTIPLIER - 1));
   p.vx += nx * impulse;
   p.vy += ny * impulse;
   limitSpeed(p);

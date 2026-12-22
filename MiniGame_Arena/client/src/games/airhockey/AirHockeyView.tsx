@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AIRHOCKEY, airHockeySide, type PlayerSlot } from '@arena/shared';
-import { KeyCap } from '../../ui/KeyCap';
 import { slotColor } from '../../ui/theme';
 import { useMediaQuery } from '../../ui/useMediaQuery';
 import type { GameViewProps } from '../types';
 import { SnapshotBuffer } from './interpolation';
 import { AirHockeyRenderer, type MalletSkin } from './renderer';
-import { TouchControls } from './TouchControls';
 import { useAirHockeyInput } from './useAirHockeyInput';
 
 interface Hud {
@@ -14,7 +12,6 @@ interface Hud {
   overtime: boolean;
   /** slot 순 득점 */
   scores: [number, number];
-  smashReady: boolean;
 }
 
 interface GoalBanner {
@@ -32,17 +29,15 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
     timeLeft: AIRHOCKEY.TIME_LIMIT_SEC,
     overtime: false,
     scores: [0, 0],
-    smashReady: true,
   });
   const [banner, setBanner] = useState<GoalBanner | null>(null);
   const touchDevice = useMediaQuery('(pointer: coarse)');
   const me = room.players.find((p) => p.id === myId);
   const mySide = airHockeySide(me?.slot ?? 0);
-  const controls = useAirHockeyInput({
+  useAirHockeyInput({
     sendInput,
     active: room.status === 'playing',
     side: mySide,
-    touch: touchDevice,
     canvasRef,
   });
 
@@ -63,11 +58,6 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
 
   useEffect(() => subscribe((state) => buffer.push(state)), [subscribe, buffer]);
 
-  // 버튼에 남은 포커스 때문에 스페이스바가 버튼을 누르지 않도록
-  useEffect(() => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  }, []);
-
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -77,7 +67,7 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
     let lastGoalSeq = -1;
     const frame = (now: number) => {
       const state = buffer.sample(now);
-      renderer.draw(state, skinsRef.current, mySide, touchDevice, now);
+      renderer.draw(state, skinsRef.current, mySide, now);
       if (state) {
         if (lastGoalSeq >= 0 && state.goal.seq > lastGoalSeq) {
           const scorer = state.goal.scorerId ? skinsRef.current.get(state.goal.scorerId) : undefined;
@@ -92,21 +82,18 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
         if (now - lastHud > 100) {
           lastHud = now;
           const scores: [number, number] = [0, 0];
-          let smashReady = true;
           for (const p of state.players) {
             const skin = skinsRef.current.get(p.id);
             if (!skin) continue;
             scores[skin.slot] = p.score;
-            if (skin.isMe) smashReady = p.cooldown <= 0;
           }
           setHud((prev) =>
             prev.timeLeft === state.timeLeft &&
             prev.overtime === state.overtime &&
             prev.scores[0] === scores[0] &&
-            prev.scores[1] === scores[1] &&
-            prev.smashReady === smashReady
+            prev.scores[1] === scores[1]
               ? prev
-              : { timeLeft: state.timeLeft, overtime: state.overtime, scores, smashReady },
+              : { timeLeft: state.timeLeft, overtime: state.overtime, scores },
           );
         }
       }
@@ -114,7 +101,7 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [buffer, mySide, touchDevice]);
+  }, [buffer, mySide]);
 
   useEffect(() => {
     if (!banner) return;
@@ -128,7 +115,7 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
     <div className="relative h-full w-full touch-none select-none">
       <canvas
         ref={canvasRef}
-        className="block h-full w-full"
+        className="block h-full w-full cursor-crosshair touch-none"
         aria-label="에어하키 테이블"
         onContextMenu={(e) => e.preventDefault()}
       />
@@ -167,29 +154,10 @@ export function AirHockeyView({ room, myId, subscribe, sendInput }: GameViewProp
         </div>
       )}
 
-      {touchDevice ? (
-        <TouchControls
-          color={me ? slotColor(me.slot) : slotColor(0)}
-          smashReady={hud.smashReady}
-          onMove={controls.setTouch}
-          onSmash={controls.smash}
-        />
-      ) : (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-3 text-sm text-white/75">
-          <span className="flex items-center gap-1">
-            {['←', '↑', '↓', '→'].map((k) => (
-              <KeyCap key={k}>{k}</KeyCap>
-            ))}
-            <span className="ml-1.5">이동</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <KeyCap active={hud.smashReady}>SPACE</KeyCap>
-            <span className={hud.smashReady ? 'font-bold text-accent' : ''}>
-              {hud.smashReady ? '스매시 준비!' : '스매시 충전 중'}
-            </span>
-          </span>
-        </div>
-      )}
+      {/* 스매시 비활성화로 기존 TouchControls와 SPACE 안내는 표시하지 않는다. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-sm text-white/75">
+        {touchDevice ? '테이블을 터치하거나 드래그해 말렛을 움직이세요' : '마우스를 움직여 말렛을 조작하세요'}
+      </div>
     </div>
   );
 }

@@ -85,33 +85,60 @@ function checkAirHockeyRules(): void {
 
   const bounds = fresh();
   bounds.puck = { x: 400, y: 200, vx: 0, vy: 0, live: true };
-  applyInput(bounds, 'L', { x: 1, y: 0 });
+  applyInput(bounds, 'L', { targetX: 900, targetY: 0 });
   run(bounds, 1.5);
   assert(bounds.mallets[0].x <= -C.MALLET_RADIUS + 1e-6, `말렛이 센터라인을 넘음: x=${bounds.mallets[0].x}`);
-  applyInput(bounds, 'L', { x: -1, y: -1 });
+  applyInput(bounds, 'L', { targetX: -900, targetY: -500 });
   run(bounds, 2);
   const corner = Math.hypot(bounds.mallets[0].x + HX - C.CORNER_RADIUS, bounds.mallets[0].y + HY - C.CORNER_RADIUS);
   assert(corner <= C.CORNER_RADIUS - C.MALLET_RADIUS + 1e-6, '말렛이 테이블 모서리 밖으로 나감');
   ok('말렛은 자기 진영과 테이블 안에서만 움직임');
 
-  // 스매시: 퍽이 비스듬히(약 35°) 맞아도 누른 방향 쪽으로 보정되어 강하게 날아간다
-  const smash = fresh();
-  smash.mallets[0].x = -300;
-  smash.puck = { x: -200, y: 30, vx: 0, vy: 0, live: true };
-  applyInput(smash, 'L', { x: 1, y: 0, smash: true });
-  for (let i = 0; i < 30 && smash.hit.seq === 0; i++) stepWorld(smash, STEP);
-  const smashSpeed = Math.hypot(smash.puck.vx, smash.puck.vy);
-  const smashAngle = Math.abs((Math.atan2(smash.puck.vy, smash.puck.vx) * 180) / Math.PI);
-  assert(smash.hit.smash && Math.abs(smashSpeed - C.SMASH_PUCK_SPEED) < 15, `스매시 속도가 이상함: ${smashSpeed}`);
-  assert(smashAngle < 20, `스매시 방향이 입력 방향으로 보정되지 않음: ${smashAngle.toFixed(1)}°`);
-  applyInput(smash, 'L', { x: 0, y: 1, smash: true });
-  run(smash, STEP * 2);
-  assert(smash.mallets[0].smashTime === 0, '쿨다운 중인데 스매시가 또 나감');
-  run(smash, C.SMASH_COOLDOWN_SEC);
-  applyInput(smash, 'L', { x: 0, y: 1, smash: true });
-  run(smash, STEP);
-  assert(smash.mallets[0].smashTime > 0 && smash.mallets[0].smashY > 0, '쿨다운이 끝났는데 스매시가 안 나감');
-  ok(`스매시 → 퍽이 ${Math.round(smashSpeed)}px/s 로 누른 방향(${smashAngle.toFixed(0)}° 이내)으로, 쿨다운 ${C.SMASH_COOLDOWN_SEC}초`);
+  const speedAfterTick = (distance: number) => {
+    const world = fresh();
+    const m = world.mallets[0];
+    applyInput(world, 'L', { targetX: m.x + distance, targetY: 0 });
+    run(world, STEP);
+    return m.vx;
+  };
+  const near = speedAfterTick(30);
+  const mid = speedAfterTick(120);
+  const far = speedAfterTick(300);
+  assert(near > C.MALLET_BASE_SPEED && near < mid && mid < far, '거리별 추적 속도가 증가하지 않음');
+  assert(Math.abs(far - C.MALLET_MAX_SPEED) < 1e-6, '장거리 추적 최고 속도 오류');
+  ok(`거리별 말렛 속도 (30/120/300px): ${[near, mid, far].map(Math.round).join('/')}px/s`);
+
+  const pointer = fresh();
+  const left = pointer.mallets[0];
+  const legacy = { targetX: -130, targetY: 70, smash: true };
+  applyInput(pointer, 'L', legacy);
+  run(pointer, STEP);
+  assert(Math.hypot(left.vx, left.vy) <= C.MALLET_MAX_SPEED + 1e-6 && left.smashTime === 0, '속도 제한 또는 스매시 차단 실패');
+  run(pointer, 1);
+  assert(left.x === -130 && left.y === 70 && !left.vx && !left.vy, '포인터 위치에 정지하지 않음');
+  applyInput(pointer, 'L', { targetX: -300, targetY: 0 });
+  run(pointer, STEP);
+  applyInput(pointer, 'L', { stop: true });
+  const stopped = left.x;
+  run(pointer, 1);
+  assert(left.x === stopped && !left.vx && !left.vy, '연결 해제 후에도 이동함');
+  ok('포인터 추적, 속도 제한, 스매시 차단, 연결 해제 시 정지');
+
+  const hitSpeed = (distance: number, incoming = 0) => {
+    const world = fresh();
+    const m = world.mallets[0];
+    world.puck.x = m.x + C.MALLET_RADIUS + C.PUCK_RADIUS;
+    world.puck.vx = -incoming;
+    applyInput(world, 'L', { targetX: m.x + distance, targetY: 0 });
+    run(world, STEP);
+    return world.puck.vx;
+  };
+  const drag = Math.exp(-C.PUCK_DAMPING * STEP * (1 - 1 / C.SUBSTEPS));
+  const normal = (C.MALLET_BASE_SPEED + 20 * C.MALLET_DISTANCE_GAIN) * (1 + C.MALLET_RESTITUTION);
+  assert(Math.abs(hitSpeed(20) - normal * C.PUCK_HIT_MULTIPLIER * drag) < 1, '일반 타격 배율 오류');
+  assert(Math.abs(hitSpeed(300) - C.PUCK_MAX_SPEED * drag) < 1, '강한 타격의 속도 상한 오류');
+  assert(Math.abs(hitSpeed(0, 800) - 800 * C.MALLET_RESTITUTION * Math.exp(-C.PUCK_DAMPING * STEP)) < 1, '정지 수비 반발력 오류');
+  ok(`일반 타격 ${C.PUCK_HIT_MULTIPLIER}배, 퍽 최고 속도 ${C.PUCK_MAX_SPEED}px/s, 정지 수비 반발력 유지`);
 
   const wall = fresh();
   wall.puck = { x: 0, y: 100, vx: 0, vy: 800, live: true };
@@ -165,45 +192,11 @@ function checkAirHockeyRules(): void {
   ok('시간 종료 시 앞선 쪽 판정승, 연장전에도 골이 없으면 무승부');
 }
 
-/**
- * 에어하키 봇 (방향 입력 + 스매시): 퍽이 자기 진영에 오면 퍽 뒤로 돌아가 오른쪽(P2) 골문 쪽으로 스매시한다.
- * P1 봇에게는 슛이고 P2 봇에게는 자책골이다 — 자책골도 상대 득점인지 확인하면서 대전을 빨리 끝낸다.
- */
-function pushRightInput(state: AirHockeyState, myId: string, side: AirHockeySide): AirHockeyInput {
-  const C = AIRHOCKEY;
-  const reach = C.MALLET_RADIUS + C.PUCK_RADIUS;
-  const me = state.players.find((p) => p.id === myId);
-  if (!me) return { x: 0, y: 0 };
-  const { puck } = state;
-  /** 목표 지점 쪽으로 움직이되 가까워지면 천천히 */
-  const toward = (tx: number, ty: number): AirHockeyInput => {
-    const dx = tx - me.x;
-    const dy = ty - me.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    const k = Math.min(1, dist / 40) / dist;
-    return { x: dx * k, y: dy * k };
-  };
-  const mine = side < 0 ? puck.x <= 10 : puck.x > 10;
-  if (!puck.live || !mine) return toward(side * (HX - 90), side * 170); // 골문 앞은 비워 둔다
-
-  const len = Math.hypot(HX - puck.x, puck.y) || 1;
-  const ux = (HX - puck.x) / len;
-  const uy = -puck.y / len;
-  const bx = puck.x - ux * reach * 1.6; // 스매시를 걸 자리: 퍽 뒤로 조금 떨어진 곳
-  const by = puck.y - uy * reach * 1.6;
-  const ready = me.cooldown === 0;
-  const reachable = Math.abs(by) <= HY - C.MALLET_RADIUS && bx * side >= C.MALLET_RADIUS && Math.abs(bx) <= HX - C.MALLET_RADIUS;
-  if (!reachable) {
-    // 벽에 붙어 뒤로 못 가면 퍽을 향해 그냥 스매시
-    return { ...toward(puck.x, puck.y), smash: ready && Math.hypot(puck.x - me.x, puck.y - me.y) < reach * 3 };
-  }
-  if ((me.x - puck.x) * ux + (me.y - puck.y) * uy > -reach * 0.8) {
-    // 퍽보다 골문 쪽에 있으면 옆으로 돌아서 뒤로 간다
-    const s = (me.x - puck.x) * -uy + (me.y - puck.y) * ux >= 0 ? 1 : -1;
-    return toward(bx - uy * s * reach * 1.4, by + ux * s * reach * 1.4);
-  }
-  if (Math.hypot(me.x - bx, me.y - by) > 10) return toward(bx, by);
-  return { x: ux, y: uy, smash: ready };
+/** 첫 슛은 P1이, 이후 서브는 P2가 오른쪽 골문으로 친다 (자책골 검증). */
+function pushRightInput(state: AirHockeyState, side: AirHockeySide): AirHockeyInput {
+  if (side < 0) return { targetX: 0, targetY: 0 };
+  if (state.goal.seq === 0) return { targetX: 120, targetY: 170 };
+  return { targetX: state.puck.live ? 400 : 120, targetY: 0 };
 }
 
 try {
@@ -358,14 +351,14 @@ try {
   ok('둘 다 준비 → 카운트다운 → 센터에 퍽을 놓고 시작');
 
   // 잘못된 입력은 멈춤으로 처리하거나 무시하고 서버가 계속 돌아가야 한다
-  h2.emit('game:input', { gameId: 'airhockey', input: { x: 'a', y: Infinity, smash: 'yes' } } as never);
+  h2.emit('game:input', { gameId: 'airhockey', input: { targetX: 'a', targetY: Infinity, smash: true } } as never);
   h2.emit('game:input', { gameId: 'airhockey', input: null } as never);
   h2.emit('game:input', { gameId: 'spintop', input: { x: 1, y: 0, dash: true } });
 
   const brains = bots.map((bot) =>
     setInterval(() => {
       const state = table as AirHockeyState | null;
-      if (state) bot.socket.emit('game:input', { gameId: 'airhockey', input: pushRightInput(state, bot.id, bot.side) });
+      if (state) bot.socket.emit('game:input', { gameId: 'airhockey', input: pushRightInput(state, bot.side) });
     }, 50),
   );
   const startedAt = performance.now();
@@ -381,7 +374,7 @@ try {
   const final = table as AirHockeyState | null;
   assert(final && final.players.map((p) => p.score).join() === hockeyResult.score.join(), '마지막 상태와 결과 점수가 다름');
   assert(hockeyWinner.wins === 1, '승자의 전적이 오르지 않음');
-  assert(smashHits > 0, '봇이 스매시로 한 번도 치지 못함');
+  assert(smashHits === 0, '비활성화된 스매시가 발동함');
   const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);
   ok(
     `봇 대전 ${seconds}초: ${hockeyWinner.nickname} 승리 ${hockeyResult.score.join(' : ')} (스매시 ${smashHits}회, 자책골 포함, 서버 판정 ${hockeyResult.reason})`,

@@ -1,6 +1,7 @@
+// 기존 조이스틱과 스매시 버튼은 비활성화. 테이블에서 직접 포인터 입력을 받는다.
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import type { Vector } from './useAirHockeyInput';
 
+type Vector = { x: number; y: number };
 const KNOB_TRAVEL = 46;
 const DEADZONE = 0.2;
 
@@ -15,7 +16,7 @@ interface Props {
  * 터치 기기용 조작: 왼쪽 조이스틱(이동) + 오른쪽 스매시 버튼.
  * 화면 배치(layout.ts)가 이 영역만큼 테이블을 비켜 그리므로 내 골문을 가리지 않는다.
  */
-export function TouchControls({ color, smashReady, onMove, onSmash }: Props) {
+export function TouchControls({ color, smashReady, onMove }: Props) {
   const baseRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -73,7 +74,7 @@ export function TouchControls({ color, smashReady, onMove, onSmash }: Props) {
         }`}
         onPointerDown={(e) => {
           e.preventDefault();
-          onSmash();
+          // onSmash();
         }}
       >
         스매시
