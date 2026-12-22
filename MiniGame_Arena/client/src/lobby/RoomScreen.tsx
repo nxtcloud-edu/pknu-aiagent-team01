@@ -32,7 +32,10 @@ export function RoomScreen({ room, myId, connected, onReady, onLeave }: Props) {
   // 입력은 끊긴 동안 쌓아 두지 않는다 (재연결 후 현재 입력을 다시 보냄)
   const sendInput = useCallback(
     (input: GameInputMap[GameId]) => {
-      socket.volatile.emit('game:input', { gameId, input } as GameInputPayload);
+      const payload = { gameId, input } as GameInputPayload;
+      // 펜싱 단발 기술은 다음 프레임에 재전송되지 않는다.
+      if (gameId === 'fencing' && 'action' in input && socket.connected) socket.emit('game:input', payload);
+      else socket.volatile.emit('game:input', payload);
     },
     [gameId],
   );

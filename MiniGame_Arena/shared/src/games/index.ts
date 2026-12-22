@@ -1,5 +1,6 @@
 import type { AirHockeyInput, AirHockeyState } from './airhockey';
 import type { SpinTopInput, SpinTopState } from './spintop';
+import type { FencingInput, FencingState } from './fencing';
 
 /**
  * 게임 등록부 (타입 레벨).
@@ -9,12 +10,14 @@ import type { SpinTopInput, SpinTopState } from './spintop';
 export interface GameStateMap {
   spintop: SpinTopState;
   airhockey: AirHockeyState;
+  fencing: FencingState;
   // fortress: FortressState;
 }
 
 export interface GameInputMap {
   spintop: SpinTopInput;
   airhockey: AirHockeyInput;
+  fencing: FencingInput;
   // fortress: FortressInput;
 }
 
