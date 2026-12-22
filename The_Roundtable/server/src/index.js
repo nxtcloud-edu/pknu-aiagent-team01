@@ -20,16 +20,25 @@ function text(v, name, max, { required = true } = {}) {
   return v.trim();
 }
 
-app.get('/api/health', route(async (_req, res) => {
+app.get('/api/health', (_req, res) => {
+  res.set('Cache-Control', 'no-store').json({
+    ok: true, kiroConnected: acp.ready, kiro: acp.ready ? acp.agentInfo ?? null : null,
+  });
+});
+
+app.post('/api/kiro/connect', route(async (req, res) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'JSON 요청이 필요합니다.' });
   try {
-    await acp.ensureStarted();
-    res.json({ ok: true, kiro: acp.agentInfo ?? null });
+    await acp.connect();
+    res.json({ ok: true, kiroConnected: true });
   } catch (err) {
-    res.status(503).json({ ok: false, error: err.message });
+    console.warn('[acp] 연결 실패:', err.message);
+    res.status(503).json({ error: 'Kiro 연결 실패. 서버의 Kiro CLI 설치 및 로그인 상태를 확인하세요.' });
   }
 }));
 
 app.post('/api/interviews', route(async (req, res) => {
+  if (!acp.ready) throw new HttpError(503, 'Kiro AI를 먼저 연결하세요.', 'KIRO_DISCONNECTED');
   const b = req.body ?? {};
   const profile = {
     company: text(b.company, '지원 기업명', 100),
@@ -72,7 +81,6 @@ app.use((err, _req, res, _next) => {
 
 const server = app.listen(config.port, '127.0.0.1', () => {
   console.log(`The Roundtable server: http://127.0.0.1:${config.port}`);
-  acp.ensureStarted().catch((err) => console.warn(`[acp] 초기 연결 실패: ${err.message}`));
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {

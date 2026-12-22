@@ -16,6 +16,34 @@ const STEPS = [
 
 export default function App() {
   const [step, setStep] = useState('setup');
+  const [kiro, setKiro] = useState('checking');
+  const [kiroError, setKiroError] = useState('');
+  useEffect(() => {
+    let active = true;
+    const disconnected = () => setKiro('offline');
+    window.addEventListener('kiro-disconnected', disconnected);
+    api.health().then(
+      (data) => active && setKiro(data?.kiroConnected ? 'connected' : 'offline'),
+      () => active && disconnected(),
+    );
+    return () => {
+      active = false;
+      window.removeEventListener('kiro-disconnected', disconnected);
+    };
+  }, []);
+
+  const connectKiro = async () => {
+    setKiroError('');
+    setKiro('connecting');
+    try {
+      const result = await api.connectKiro();
+      if (!result?.kiroConnected) throw new Error('Kiro 연결 상태를 확인할 수 없습니다.');
+      setKiro('connected');
+    } catch (err) {
+      setKiro('offline');
+      setKiroError(err.message);
+    }
+  };
   const [profile, setProfile] = useState(null);
   // 첫 질문은 장치 점검과 동시에 준비 단계에서 생성한다.
   const [creation, setCreation] = useState({ status: 'idle' });
@@ -117,7 +145,22 @@ export default function App() {
         </header>
       )}
 
-      {step === 'setup' && <SetupPage initial={profile} onSubmit={handleSetup} />}
+      {(step === 'setup' || kiro !== 'connected') && (
+        <div className="kiro-bar" role="status">
+          <span>{kiroError || ({
+            checking: 'Kiro AI 상태 확인 중…',
+            offline: '면접을 시작하려면 Kiro AI를 연결하세요.',
+            connecting: 'Kiro AI 연결 중…',
+            connected: 'Kiro AI 연결됨',
+          })[kiro]}</span>
+          {kiro === 'offline' && (
+            <button className="btn primary sm" onClick={connectKiro}>
+              {kiroError ? '다시 연결' : 'Kiro AI 연결'}
+            </button>
+          )}
+        </div>
+      )}
+      {step === 'setup' && <SetupPage initial={profile} connected={kiro === 'connected'} onSubmit={handleSetup} />}
       {step === 'device' && (
         <DeviceCheckPage
           creation={creation}

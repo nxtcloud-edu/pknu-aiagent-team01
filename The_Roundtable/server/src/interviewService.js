@@ -49,7 +49,7 @@ export class InterviewService {
     }
   }
 
-  /** Kiro 호출 → JSON 검증. 형식 오류는 1회 교정 요청, 프로세스·타임아웃 오류는 새 세션으로 1회 재시도. */
+  /** 응답 형식과 시간 초과는 재시도하고, 프로세스 종료 시 사용자에게 수동 연결을 요청한다. */
   async #ask(iv, prompt, parse) {
     let lastErr;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -67,7 +67,11 @@ export class InterviewService {
       } catch (err) {
         lastErr = err;
         this.log.warn(`[interview ${iv.id}] attempt ${attempt + 1} failed: ${err.code ?? ''} ${err.message}`);
-        if (err instanceof AcpError && ['TIMEOUT', 'PROCESS_EXITED', 'NOT_RUNNING'].includes(err.code)) {
+        if (err instanceof AcpError && ['PROCESS_EXITED', 'NOT_RUNNING'].includes(err.code)) {
+          iv.acpSessionId = null;
+          throw new HttpError(503, 'Kiro AI를 다시 연결한 후 재시도하세요.', 'KIRO_DISCONNECTED');
+        }
+        if (err instanceof AcpError && err.code === 'TIMEOUT') {
           iv.acpSessionId = null; // 새 세션으로 재시도
           continue;
         }

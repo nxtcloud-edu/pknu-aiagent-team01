@@ -25,10 +25,13 @@ export class AcpClient {
     this.collectors = new Map(); // sessionId -> 누적 텍스트
   }
 
-  async ensureStarted() {
+  async connect() {
     if (this.proc && this.ready) return;
     if (!this.starting) {
-      this.starting = this.#start().finally(() => {
+      this.starting = this.#start().catch((err) => {
+        this.shutdown();
+        throw err;
+      }).finally(() => {
         this.starting = null;
       });
     }
@@ -153,7 +156,7 @@ export class AcpClient {
   }
 
   async newSession() {
-    await this.ensureStarted();
+    if (!this.ready) throw new AcpError('Kiro AI를 먼저 연결하세요.', 'NOT_RUNNING');
     const result = await this.#request('session/new', { cwd: this.cwd, mcpServers: [] }, 30_000);
     if (!result?.sessionId) throw new AcpError('session/new 응답에 sessionId가 없습니다.', 'BAD_RESPONSE');
     return result.sessionId;
@@ -161,7 +164,7 @@ export class AcpClient {
 
   /** 프롬프트를 보내고 에이전트가 스트리밍한 텍스트 전체를 반환한다. */
   async prompt(sessionId, text, timeoutMs) {
-    await this.ensureStarted();
+    if (!this.ready) throw new AcpError('Kiro AI를 먼저 연결하세요.', 'NOT_RUNNING');
     this.collectors.set(sessionId, '');
     try {
       const result = await this.#request(

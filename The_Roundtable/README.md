@@ -3,7 +3,7 @@
 웹캠·마이크로 진행하는 AI 모의면접 서비스. 질문 생성·답변 분석·평가는 Kiro CLI를 ACP(Agent Client Protocol)로 연결해 처리한다.
 
 ```
-client (React + Vite, :5173) ──HTTP /api──▶ server (Express, :3001) ──JSON-RPC/stdio──▶ kiro-cli acp
+client (React + Vite, :5173) ──HTTP /api──▶ server (Express, :3002) ──JSON-RPC/stdio──▶ kiro-cli acp
 ```
 
 ## 준비
@@ -15,11 +15,15 @@ client (React + Vite, :5173) ──HTTP /api──▶ server (Express, :3001) �
 ## 실행
 
 ```bash
-cd server && npm install && npm start     # http://127.0.0.1:3001
+cd server && npm install && npm start     # http://127.0.0.1:3002
 cd client && npm install && npm run dev   # http://localhost:5173
 ```
 
-브라우저에서 http://localhost:5173 을 연다. 카메라·마이크 권한은 localhost 또는 HTTPS에서만 동작한다.
+브라우저에서 http://localhost:5173 을 열고 **Kiro AI 연결**을 누른다. 카메라·마이크 권한은 localhost 또는 HTTPS에서만 동작한다.
+
+서버 시작과 상태 확인(`GET /api/health`)은 Kiro를 실행하지 않는다. `ok`는 서버 상태, `kiroConnected`는 Kiro 연결 상태다.
+연결 버튼은 `POST /api/kiro/connect`에 JSON `{}`를 보낸다. 연결은 서버 전체에서 공유하며, 프로세스가 종료되면 수동으로 다시 연결한다.
+로그인은 서버 터미널에서 별도로 진행한다. 아래 E2E 스크립트는 실행 시 연결을 요청한다.
 
 ## 테스트
 
@@ -32,7 +36,7 @@ cd server && node scripts/e2e.mjs        # 실행 중인 서버 + 실제 Kiro로
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `PORT` | 3001 | API 포트 |
+| `PORT` | 3002 | API 포트 |
 | `KIRO_CLI_PATH` | `kiro-cli` | Kiro CLI 실행 파일 |
 | `ACP_WORKSPACE` | `server/.acp-workspace` | Kiro 세션 전용 빈 작업 디렉터리 |
 | `ACP_PROMPT_TIMEOUT_MS` | 120000 | Kiro 응답 제한 시간 |

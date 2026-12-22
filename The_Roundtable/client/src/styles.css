@@ -82,6 +82,17 @@ button { font: inherit; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- 지원 정보 ---------- */
+.kiro-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  padding: .8rem 1rem;
+  background: var(--brand-soft);
+  color: var(--ink);
+  font-size: .9rem;
+}
 .form { display: flex; flex-direction: column; gap: 1.1rem; }
 .form .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .form label { display: flex; flex-direction: column; gap: .35rem; font-weight: 600; font-size: .9rem; position: relative; }

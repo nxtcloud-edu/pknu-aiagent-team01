@@ -1,6 +1,6 @@
 // 실행 중인 서버에 대해 면접 전체 흐름(질문 → 답변 5회 → 평가)을 검증하는 스크립트.
 // 사용: node scripts/e2e.mjs [baseUrl]
-const base = process.argv[2] || 'http://127.0.0.1:3001/api';
+const base = process.argv[2] || 'http://127.0.0.1:3002/api';
 
 async function call(method, path, body) {
   const t = Date.now();
@@ -14,6 +14,8 @@ async function call(method, path, body) {
   if (!res.ok) throw new Error(`${method} ${path} → ${res.status} (${sec}s): ${JSON.stringify(data)}`);
   return { data, sec };
 }
+
+await call('POST', '/kiro/connect', {});
 
 const answers = [
   '모델 개선 방법을 제안해 프로젝트 성능을 높였습니다.',

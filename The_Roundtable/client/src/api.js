@@ -12,12 +12,15 @@ async function request(method, path, body) {
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
+    if (data?.code === 'KIRO_DISCONNECTED') window.dispatchEvent(new Event('kiro-disconnected'));
     throw Object.assign(new Error(data?.error || `요청 실패 (${res.status})`), { code: data?.code, status: res.status });
   }
   return data;
 }
 
 export const api = {
+  health: () => request('GET', '/health'),
+  connectKiro: () => request('POST', '/kiro/connect', {}),
   createInterview: (profile) => request('POST', '/interviews', profile),
   submitAnswer: (id, payload) => request('POST', `/interviews/${id}/answers`, payload),
   report: (id, payload) => request('POST', `/interviews/${id}/report`, payload),
