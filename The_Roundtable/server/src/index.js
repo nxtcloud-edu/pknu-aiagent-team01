@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { config } from './config.js';
 import { AcpClient } from './acpClient.js';
@@ -10,6 +11,8 @@ const acp = new AcpClient({ bin: config.kiroBin, cwd: config.acpWorkspace });
 const service = new InterviewService({ acp, config });
 
 const app = express();
+const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url));
+app.use(express.static(clientDist));
 app.use(express.json({ limit: '64kb' }));
 
 const route = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);

@@ -25,6 +25,28 @@ cd client && npm install && npm run dev   # http://localhost:5173
 연결 버튼은 `POST /api/kiro/connect`에 JSON `{}`를 보낸다. 연결은 서버 전체에서 공유하며, 프로세스가 종료되면 수동으로 다시 연결한다.
 로그인은 서버 터미널에서 별도로 진행한다. 아래 E2E 스크립트는 실행 시 연결을 요청한다.
 
+## EC2 웹 IDE에서 실행
+
+저장소 루트에서 `cd The_Roundtable`로 이동한 뒤 아래 명령을 실행한다.
+이미 3002번에서 이 앱이 실행 중이면 기존 터미널에서 종료하고 진행한다.
+
+```bash
+npm ci --prefix client --include=dev &&
+npm run build --prefix client &&
+npm ci --prefix server --omit=dev &&
+PORT=3002 npm start --prefix server
+```
+
+Express가 빌드된 화면과 API를 함께 제공한다. 다른 터미널에서
+`curl -fsS http://127.0.0.1:3002/api/health`로 확인한다. 연결 버튼을 누르기 전에는
+`kiroConnected`가 `false`다. Kiro CLI 로그인도 같은 EC2 사용자로 진행한다.
+
+인증된 code-server의 포트 프록시를 사용할 수 있다면 웹 IDE 주소의 경로를
+`/proxy/3002/`로 바꿔 새 탭에서 연다. 마지막 슬래시를 포함한다.
+이 방식은 IDE 로그인 사용자용이며 3002번을 인터넷에 직접 열 필요가 없다.
+웹캠과 마이크에는 브라우저가 신뢰하는 HTTPS 연결이 필요하다.
+터미널에서 실행한 서버는 프로세스가 종료되면 중단된다.
+
 ## 테스트
 
 ```bash

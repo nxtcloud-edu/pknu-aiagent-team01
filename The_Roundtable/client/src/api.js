@@ -1,7 +1,7 @@
 async function request(method, path, body) {
   let res;
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`./api${path}`, {
       method,
       headers: body ? { 'content-type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -25,5 +25,5 @@ export const api = {
   submitAnswer: (id, payload) => request('POST', `/interviews/${id}/answers`, payload),
   report: (id, payload) => request('POST', `/interviews/${id}/report`, payload),
   remove: (id) =>
-    fetch(`/api/interviews/${id}`, { method: 'DELETE', keepalive: true }).catch(() => {}),
+    fetch(`./api/interviews/${id}`, { method: 'DELETE', keepalive: true }).catch(() => {}),
 };
