@@ -28,10 +28,6 @@ export const AIRHOCKEY = {
   MALLET_RADIUS: 32,
   /** 시작 위치: 중심에서 자기 골문 쪽으로 떨어진 거리 */
   MALLET_START_X: 340,
-  /** 기본 속도에 목표까지의 거리 1px당 7px/s를 더한다 (월드 좌표 기준). */
-  MALLET_BASE_SPEED: 650,
-  MALLET_DISTANCE_GAIN: 7,
-  MALLET_MAX_SPEED: 2100,
   /** 그냥 부딪힐 때의 반발 계수. 낮을수록 날아오는 퍽을 받아 세우기 쉽다 */
   MALLET_RESTITUTION: 0.4,
 
@@ -101,4 +97,31 @@ export interface AirHockeyState {
   bounce: { seq: number; x: number; y: number; power: number };
   /** 마지막 골. scorerId 는 점수를 얻은 플레이어 (자책골이면 상대), x 는 골이 들어간 골문 */
   goal: { seq: number; scorerId: string | null; x: number; y: number };
+}
+
+const HX = AIRHOCKEY.TABLE_LENGTH / 2;
+const HY = AIRHOCKEY.TABLE_WIDTH / 2;
+
+/** 로컬 표시와 서버 판정에서 동일한 진영·모서리 경계를 적용한다. */
+export function malletPosition(side: AirHockeySide, x: number, y: number) {
+  const r = AIRHOCKEY.MALLET_RADIUS;
+  x = side * Math.max(r, Math.min(HX - r, side * x));
+  y = Math.max(-HY + r, Math.min(HY - r, y));
+  const corner = airHockeyCornerPush(x, y, r);
+  return corner ? { x: corner.x, y: corner.y } : { x, y };
+}
+
+/** 반지름 r 인 원이 둥근 모서리 밖으로 나갔으면 되돌릴 위치와 바깥 방향 법선을 돌려준다 */
+export function airHockeyCornerPush(x: number, y: number, r: number): { x: number; y: number; nx: number; ny: number } | null {
+  const ix = HX - AIRHOCKEY.CORNER_RADIUS;
+  const iy = HY - AIRHOCKEY.CORNER_RADIUS;
+  if (Math.abs(x) <= ix || Math.abs(y) <= iy) return null;
+  const ox = Math.sign(x) * ix;
+  const oy = Math.sign(y) * iy;
+  const dist = Math.hypot(x - ox, y - oy);
+  const limit = AIRHOCKEY.CORNER_RADIUS - r;
+  if (dist <= limit) return null;
+  const nx = (x - ox) / dist;
+  const ny = (y - oy) / dist;
+  return { x: ox + nx * limit, y: oy + ny * limit, nx, ny };
 }
