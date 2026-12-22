@@ -1,7 +1,8 @@
 import type { AirHockeyState } from '@arena/shared';
 
 /** 서버 스냅샷(60Hz) 사이를 보간해 매 프레임 부드럽게 그리기 위한 버퍼 */
-const INTERP_DELAY_MS = 50;
+// 퍽과 말렛을 같은 시점에 그리되, 보간 대기를 60Hz 기준 두 프레임으로 줄인다.
+const INTERP_DELAY_MS = 2000 / 60;
 const MAX_SNAPSHOTS = 60;
 
 export class SnapshotBuffer {

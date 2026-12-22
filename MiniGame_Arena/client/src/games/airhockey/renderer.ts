@@ -79,12 +79,10 @@ export class AirHockeyRenderer {
     this.ctx = ctx;
   }
 
-  /** touch: 터치 조작부 자리를 비운 배치로 그린다 (입력의 방향 변환과 같은 배치여야 한다) */
   draw(
     state: AirHockeyState | null,
     skins: ReadonlyMap<string, MalletSkin>,
     mySide: AirHockeySide,
-    touch: boolean,
     now: number,
   ): void {
     const { canvas, ctx } = this;
@@ -104,7 +102,7 @@ export class AirHockeyRenderer {
     ctx.clearRect(0, 0, pixelW, pixelH);
     if (state) this.track(state, skins, now);
 
-    const layout = computeLayout(width, height, mySide, touch);
+    const layout = computeLayout(width, height, mySide);
     if (now < this.shakeUntil) {
       const amount = this.shakePower * 8 * ((this.shakeUntil - now) / this.shakeMs);
       layout.cx += (Math.random() * 2 - 1) * amount;
@@ -405,6 +403,7 @@ export class AirHockeyRenderer {
     ctx.strokeStyle = mix(color, '#000000', 0.45);
     ctx.stroke();
 
+    /* 스매시 비활성화
     // 내 말렛: 스매시 쿨다운 게이지 (꽉 차면 노란색 = 사용 가능)
     if (skin?.isMe) {
       ctx.lineWidth = 3.5;
@@ -417,6 +416,7 @@ export class AirHockeyRenderer {
       ctx.arc(0, 0, r + 8, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - p.cooldown));
       ctx.stroke();
     }
+    */
     ctx.restore();
   }
 

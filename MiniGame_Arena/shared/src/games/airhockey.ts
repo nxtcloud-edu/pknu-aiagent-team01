@@ -18,7 +18,9 @@ export const AIRHOCKEY = {
   GOAL_WIDTH: 180,
 
   PUCK_RADIUS: 20,
-  PUCK_MAX_SPEED: 1450,
+  PUCK_MAX_SPEED: 2175,
+  /** 말렛이 퍽을 향해 움직일 때 전달되는 속도 배율 */
+  PUCK_HIT_MULTIPLIER: 1.5,
   /** 공기 저항 (클수록 빨리 느려짐) */
   PUCK_DAMPING: 0.25,
   WALL_RESTITUTION: 0.88,
@@ -26,9 +28,10 @@ export const AIRHOCKEY = {
   MALLET_RADIUS: 32,
   /** 시작 위치: 중심에서 자기 골문 쪽으로 떨어진 거리 */
   MALLET_START_X: 340,
-  /** 방향키로 움직일 때 최고 속도와 반응성 (클수록 빨리 최고 속도에 닿고 빨리 멈춤) */
-  MALLET_SPEED: 650,
-  MALLET_RESPONSE: 22,
+  /** 기본 속도에 목표까지의 거리 1px당 7px/s를 더한다 (월드 좌표 기준). */
+  MALLET_BASE_SPEED: 650,
+  MALLET_DISTANCE_GAIN: 7,
+  MALLET_MAX_SPEED: 2100,
   /** 그냥 부딪힐 때의 반발 계수. 낮을수록 날아오는 퍽을 받아 세우기 쉽다 */
   MALLET_RESTITUTION: 0.4,
 
@@ -55,17 +58,8 @@ export type AirHockeySide = -1 | 1;
 
 export const airHockeySide = (slot: PlayerSlot): AirHockeySide => (slot === 0 ? -1 : 1);
 
-/**
- * 클라이언트 → 서버 입력. 바뀔 때만 보내고, 주기적으로 한 번씩 다시 보낸다.
- * 말렛이 자기 진영을 벗어나지 않도록 제한하는 것은 서버가 한다.
- */
-export interface AirHockeyInput {
-  /** 이동 방향 -1 ~ 1 (월드 좌표 기준. 세로 화면에서는 클라이언트가 화면 방향을 바꿔 보낸다) */
-  x: number;
-  y: number;
-  /** true 면 스매시 1회 요청 (쿨다운은 서버가 판정) */
-  smash?: boolean;
-}
+/** 포인터의 월드 좌표. 연결이 끊기면 현재 위치에서 정지한다. */
+export type AirHockeyInput = { targetX: number; targetY: number } | { stop: true };
 
 export interface AirHockeyPlayerState {
   id: string;

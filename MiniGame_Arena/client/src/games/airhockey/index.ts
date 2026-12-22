@@ -13,16 +13,14 @@ export const airHockeyModule: ClientGameModule<'airhockey'> = {
     // 둥근 말렛은 돌려도 티가 나지 않아서 위아래로 띄운다
     iconMotion: 'animate-float',
     controls: [
-      { keys: ['←', '↑', '↓', '→'], label: '이동' },
-      { keys: ['SPACE'], label: '스매시' },
+      { keys: ['마우스'], label: '커서 따라 이동' },
+      { keys: ['터치'], label: '터치 또는 드래그' },
     ],
     rules: [
       `퍽을 상대 골문에 넣으면 1점, 먼저 ${AIRHOCKEY.WIN_SCORE}점을 내면 승리`,
-      `스매시: 누르고 있는 방향으로 돌진하며 퍽을 그 방향으로 강하게 날립니다 (쿨다운 ${AIRHOCKEY.SMASH_COOLDOWN_SEC}초)`,
-      '방향을 입력하지 않고 스매시하면 퍽 쪽으로 돌진합니다',
+      '말렛을 움직여 퍽을 직접 쳐내세요',
       '말렛은 센터라인을 넘어 상대 진영으로 갈 수 없고, 골을 내준 쪽에서 퍽이 다시 나옵니다',
       `${AIRHOCKEY.TIME_LIMIT_SEC}초가 끝나면 점수가 높은 쪽이 이깁니다. 동점이면 연장전에서 먼저 득점한 쪽이 이기고, ${AIRHOCKEY.OVERTIME_SEC}초간 득점이 없으면 무승부입니다`,
-      '휴대폰에서는 화면 왼쪽 조이스틱으로 이동, 오른쪽 버튼으로 스매시',
     ],
     Icon: AirHockeyIcon,
   },

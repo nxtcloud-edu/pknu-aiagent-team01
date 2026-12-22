@@ -65,7 +65,7 @@ export function createAirHockeySession(ctx: GameContext<'airhockey'>): GameSessi
     },
     onPlayerDisconnect(playerId) {
       // 끊긴 플레이어의 말렛은 마지막 입력대로 움직이지 않고 그 자리에 멈춘다
-      if (!done) applyInput(world, playerId, { x: 0, y: 0 });
+      if (!done) applyInput(world, playerId, { stop: true });
     },
     dispose() {
       done = true;
@@ -76,10 +76,9 @@ export function createAirHockeySession(ctx: GameContext<'airhockey'>): GameSessi
 
 function parseInput(raw: unknown): AirHockeyInput | null {
   if (!raw || typeof raw !== 'object') return null;
-  const { x, y, smash } = raw as Record<string, unknown>;
-  return { x: axis(x), y: axis(y), smash: smash === true };
-}
-
-function axis(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+  const { targetX, targetY, stop } = raw as Record<string, unknown>;
+  if (stop === true) return { stop: true };
+  if (typeof targetX !== 'number' || !Number.isFinite(targetX) ||
+      typeof targetY !== 'number' || !Number.isFinite(targetY)) return null;
+  return { targetX, targetY };
 }
