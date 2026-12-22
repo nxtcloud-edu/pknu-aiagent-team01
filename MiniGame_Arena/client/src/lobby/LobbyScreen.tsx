@@ -49,6 +49,34 @@ export function LobbyScreen({ nickname, connected, onCreate, onJoin, onChangeNic
         </div>
       </header>
 
+      <Panel className="mt-8 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="font-display text-2xl">방 코드로 참가</h2>
+          <p className="mt-1 text-sm text-white/60">
+            친구에게 받은 숫자 {ROOM_CODE_LENGTH}자리를 입력하세요. 초대 링크를 붙여넣어도 돼요.
+          </p>
+        </div>
+        <form onSubmit={submitJoin} className="flex shrink-0 gap-2">
+          <input
+            value={code}
+            onChange={(e) => setCode(normalizeRoomCode(e.target.value))}
+            inputMode="numeric"
+            placeholder="0000"
+            aria-label="방 코드"
+            autoComplete="off"
+            spellCheck={false}
+            className="h-12 min-w-0 flex-1 rounded-2xl bg-navy-950/70 px-4 text-center font-display text-2xl tracking-[0.35em] text-accent outline-none ring-1 ring-white/15 placeholder:text-white/20 focus:ring-2 focus:ring-accent sm:w-40 sm:flex-none"
+          />
+          <Button type="submit" variant="secondary" disabled={!connected || busy || code.length !== ROOM_CODE_LENGTH}>
+            참가
+          </Button>
+        </form>
+      </Panel>
+
+      {!connected && (
+        <p className="mt-4 text-center text-sm text-danger">게임 서버에 연결하는 중입니다… 서버가 실행 중인지 확인하세요.</p>
+      )}
+
       <section className="mt-10">
         <h1 className="font-display text-4xl sm:text-5xl">
           어떤 게임으로 <span className="text-accent">붙어볼까?</span>
@@ -63,34 +91,6 @@ export function LobbyScreen({ nickname, connected, onCreate, onJoin, onChangeNic
           ))}
         </div>
       </section>
-
-      <Panel className="mt-8 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="font-display text-2xl">방 코드로 참가</h2>
-          <p className="mt-1 text-sm text-white/60">
-            친구에게 받은 숫자 {ROOM_CODE_LENGTH}자리를 입력하세요. 초대 링크를 붙여넣어도 돼요.
-          </p>
-        </div>
-        <form onSubmit={submitJoin} className="flex gap-2">
-          <input
-            value={code}
-            onChange={(e) => setCode(normalizeRoomCode(e.target.value))}
-            inputMode="numeric"
-            placeholder="0000"
-            aria-label="방 코드"
-            autoComplete="off"
-            spellCheck={false}
-            className="h-12 w-40 rounded-2xl bg-navy-950/70 px-4 text-center font-display text-2xl tracking-[0.35em] text-accent outline-none ring-1 ring-white/15 placeholder:text-white/20 focus:ring-2 focus:ring-accent"
-          />
-          <Button type="submit" variant="secondary" disabled={!connected || busy || code.length !== ROOM_CODE_LENGTH}>
-            참가
-          </Button>
-        </form>
-      </Panel>
-
-      {!connected && (
-        <p className="mt-4 text-center text-sm text-danger">게임 서버에 연결하는 중입니다… 서버가 실행 중인지 확인하세요.</p>
-      )}
     </main>
   );
 }
