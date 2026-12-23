@@ -104,7 +104,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
       if (!scene.receive(state)) return;
       if (
         state.players[slot].ready.R > state.tick &&
-        state.effects.some((e) => e.type === 'hit' && e.key === 'Q' && e.owner === slot)
+        state.effects.some((e) => e.type === 'hit' && !e.splash && e.key === 'Q' && e.owner === slot)
       ) {
         setRRefundTick(state.tick);
       }
@@ -268,6 +268,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
             const { color, name, tip } = skillInfo[key];
             const cd = Math.max(0, (me?.ready[key] ?? 0) - tick) / C.HZ;
             const charging = key === 'R' && (me?.chargeUntil ?? 0) > tick;
+            const rewind = key === 'E' && me?.rewind && me.rewind.until >= tick ? me.rewind : null;
             const baseCd = me ? skillCooldown(me, key) : C.CD[key];
             return (
               <button
@@ -275,18 +276,26 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                 type="button"
                 className="ss-skill"
                 aria-pressed={key === selected}
-                aria-label={key + ' ' + name}
-                disabled={!playing || cd > 0 || !!me?.chargeUntil || (me?.stunnedUntil ?? 0) > tick}
-                title={`${key} · ${name} (${baseCd}초) — ${tip}`}
-                style={{ color }}
+                aria-label={rewind ? 'E 시간 역행' : key + ' ' + name}
+                disabled={!playing || (!rewind && cd > 0) || !!me?.chargeUntil || (me?.stunnedUntil ?? 0) > tick}
+                title={rewind ? 'E · 원래 위치로 즉시 복귀' : `${key} · ${name} (${baseCd}초) — ${tip}`}
+                style={{ color: rewind ? AUGMENT_INFO.rewind.color : color }}
                 onClick={() => {
                   engine.current?.sound.unlock();
-                  select(selected === key ? null : key);
+                  if (rewind) {
+                    select(null);
+                    engine.current?.command('E');
+                  } else select(selected === key ? null : key);
                 }}
               >
                 <span className="ss-gem">
                   <Sigil skill={key} />
-                  {cd > 0 && (
+                  {rewind && (
+                    <span className="ss-cd" style={{ background: '#38176999' }}>
+                      <small>복귀</small>{((rewind.until - tick) / C.HZ).toFixed(1)}
+                    </span>
+                  )}
+                  {!rewind && cd > 0 && (
                     <span
                       className="ss-cd"
                       style={{ background: `conic-gradient(#050819e6 ${(cd * 360) / baseCd}deg, #0508198c 0deg)` }}
@@ -302,7 +311,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                   </span>
                 )}
                 <kbd className="font-display">{key}</kbd>
-                <span className="ss-name">{name}</span>
+                <span className="ss-name">{rewind ? '시간 역행' : name}</span>
               </button>
             );
           })}

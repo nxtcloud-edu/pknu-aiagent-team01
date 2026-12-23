@@ -3,7 +3,10 @@ import type { PlayerSlot } from '../room';
 export const SKILLS = ['Q', 'W', 'E', 'R'] as const;
 export type ShotKey = (typeof SKILLS)[number];
 export type ShotPoint = { x: number; y: number };
-export const AUGMENT_IDS = ['riverstep', 'haste', 'triple', 'cooldown', 'large', 'stun', 'ink'] as const;
+export const AUGMENT_IDS = [
+  'riverstep', 'haste', 'triple', 'cooldown', 'large', 'stun', 'ink',
+  'echo', 'return', 'ricochet', 'rewind', 'unstable',
+] as const;
 export type AugmentId = (typeof AUGMENT_IDS)[number];
 export type SkillshotInput =
   | (ShotPoint & { action: ShotKey | 'move'; seq: number })
@@ -36,6 +39,11 @@ export const AUGMENT_INFO: Record<AugmentId, { name: string; description: string
     icon: '●',
     color: '#bc9eff',
   },
+  echo: { name: '메아리 사격', description: 'Q 0.4초 후 같은 방향으로 한 발 더', icon: '≋', color: '#86deff' },
+  return: { name: '귀환 탄환', description: '빗나간 Q가 돌아오며 피해를 줌', icon: '↶', color: '#a6f8d3' },
+  ricochet: { name: '도탄', description: 'Q·W·R이 외벽에서 한 번 반사', icon: '⤴', color: '#ffce79' },
+  rewind: { name: '시간 역행', description: 'E 사용 후 2초 내 재사용 시 복귀', icon: '⟲', color: '#c6afff' },
+  unstable: { name: '불안정한 탄환', description: 'Q 적중·사거리 끝에서 폭발 피해 1', icon: '✹', color: '#ff9989' },
 };
 
 export const SKILLSHOT = {
@@ -68,6 +76,10 @@ export const SKILLSHOT = {
   INK_DURATION: 3,
   LARGE_SCALE: { Q: 1.8, W: 1.8, R: 1.5 },
   TRIPLE_ANGLE: Math.PI / 9,
+  ECHO_DELAY: 0.4,
+  REWIND_TIME: 2,
+  BLAST_RADIUS: 55,
+  BLAST_DAMAGE: 1,
 } as const;
 
 export interface AugmentOffer {
@@ -85,6 +97,7 @@ export interface ShotFighter extends ShotPoint {
   stunnedUntil: number;
   inkUntil: number;
   nextInkAt: number;
+  rewind?: ShotPoint & { bank: PlayerSlot; until: number };
   goal: ShotPoint;
   angle: number;
   hp: number;
@@ -103,12 +116,20 @@ export interface Missile extends ShotPoint {
   seq?: number;
   pellet?: number;
   scale?: number;
+  ricochet?: boolean;
+  recall?: boolean;
+  returning?: boolean;
+  unstable?: boolean;
+  echo?: boolean;
+  /** 현재 궤적의 시작 틱. 반사·귀환 전의 잔상과 예측을 분리한다. */
+  turnedAt?: number;
 }
 
 export type ShotEffect = ShotPoint & { tick: number; owner: PlayerSlot; angle: number; seq?: number } & (
     | { type: 'fire' | 'charge'; key: Exclude<ShotKey, 'E'> }
     | { type: 'blink'; key: 'E'; to: ShotPoint }
-    | { type: 'hit'; key: Exclude<ShotKey, 'E'>; damage: number; combo: boolean }
+    | { type: 'bounce' | 'recall' | 'blast'; key: Missile['key'] }
+    | { type: 'hit'; key: Exclude<ShotKey, 'E'>; damage: number; combo: boolean; splash?: boolean }
   );
 
 export interface SkillshotState {
@@ -118,6 +139,7 @@ export interface SkillshotState {
   players: ShotFighter[];
   missiles: Missile[];
   effects: ShotEffect[];
+  echoes?: { owner: PlayerSlot; tick: number; angle: number; seq: number }[];
 }
 
 const C = SKILLSHOT;
