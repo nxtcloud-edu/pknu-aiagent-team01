@@ -49,6 +49,7 @@ export default function App() {
         nickname={nickname}
         connected={connected}
         onCreate={(gameId) => arena.createRoom(nickname, gameId)}
+        onQuickJoin={(gameId) => arena.quickJoin(nickname, gameId)}
         onJoin={(code) => joinRoom(nickname, code)}
         onChangeNickname={changeNickname}
       />

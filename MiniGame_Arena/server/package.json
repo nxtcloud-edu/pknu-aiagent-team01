@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/index.js --external:socket.io --external:sirv --log-level=warning",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "test:skillshot": "tsx scripts/skillshot-check.ts",
+    "test:matchmaking": "tsx scripts/matchmaking.ts"
   },
   "dependencies": {
     "@arena/shared": "*",

@@ -10,10 +10,12 @@ export function createSkillshotSession(ctx: GameContext<'skillshot'>): GameSessi
   let last = 0;
   let elapsed = 0;
   let done = false;
+  let revision = 0;
   const emit = () => {
     ctx.emitState({
+      revision: ++revision,
       tick: game.tick,
-      players: game.players.map((p) => ({ ...p, ready: { ...p.ready } })),
+      players: game.players.map((p) => ({ ...p, goal: { ...p.goal }, ready: { ...p.ready } })),
       missiles: game.missiles.map((m) => ({ ...m })),
       effects: game.effects.splice(0),
     });
@@ -49,9 +51,10 @@ export function createSkillshotSession(ctx: GameContext<'skillshot'>): GameSessi
     },
     handleInput(id, input) {
       if (!timer || done) return;
+      const previousAck = game.players.find((p) => p.id === id)?.ack;
       handleCommand(game, id, input);
       // 다음 시뮬레이션 틱에서 투사체가 이동하기 전에 발사 원점을 양쪽에 전달한다.
-      if (game.effects.length) emit();
+      if (game.effects.length || game.players.find((p) => p.id === id)?.ack !== previousAck) emit();
     },
     onPlayerDisconnect(id) {
       const p = game.players.find((player) => player.id === id);

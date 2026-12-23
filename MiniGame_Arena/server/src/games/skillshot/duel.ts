@@ -3,9 +3,9 @@ import {
   SKILLSHOT as C,
   advance,
   blinkEnd,
-  fieldSize,
+  bankPoint,
+  insideArena,
   onBank,
-  sideOf,
   type Missile,
   type ShotFighter,
   type SkillshotInput,
@@ -18,9 +18,7 @@ export function createDuel(players: readonly Pick<ShotFighter, 'id' | 'slot'>[])
     missiles: [],
     effects: [],
     players: players.map(({ id, slot }) => {
-      const side = sideOf(slot);
-      const x = side * 322,
-        y = -side * 64;
+      const { x, y } = bankPoint(slot, C.RIVER / 2 + C.BANK_DEPTH * 0.55, 0);
       return {
         id,
         slot,
@@ -39,9 +37,9 @@ export function createDuel(players: readonly Pick<ShotFighter, 'id' | 'slot'>[])
 }
 
 function fire(game: SkillshotState, p: ShotFighter, key: Missile['key']) {
-  const { x, y, angle, slot: owner } = p;
-  game.missiles.push({ owner, key, angle, x, y, born: game.tick });
-  game.effects.push({ type: 'fire', owner, key, angle, x, y, tick: game.tick });
+  const { x, y, angle, slot: owner, ack: seq } = p;
+  game.missiles.push({ owner, key, angle, x, y, seq, born: game.tick });
+  game.effects.push({ type: 'fire', owner, key, angle, x, y, seq, tick: game.tick });
 }
 
 export function handleCommand(game: SkillshotState, id: string, raw: unknown) {
@@ -54,7 +52,7 @@ export function handleCommand(game: SkillshotState, id: string, raw: unknown) {
     Math.abs(x) > 5000 ||
     Math.abs(y) > 5000 ||
     !Number.isSafeInteger(seq) ||
-    seq < 1 ||
+    seq <= p.ack ||
     (action !== 'move' && !SKILLS.includes(action))
   )
     return;
@@ -109,18 +107,9 @@ function hit(game: SkillshotState, missile: Missile, target: ShotFighter) {
   game.effects.push({ type: 'hit', tick: game.tick, key, owner, x: target.x, y: target.y, angle, damage, combo });
 }
 
-const REGEN_INTERVAL = 15 * C.HZ; // 15초마다
-const REGEN_CUTOFF   = 60 * C.HZ; // 60초 이후에는 회복 없음
-
 export function stepDuel(game: SkillshotState) {
   game.tick++;
   const before = game.players.map(({ x, y }) => ({ x, y }));
-  // 15초마다 HP +1 회복 (60초 이전까지만)
-  if (game.tick <= REGEN_CUTOFF && game.tick % REGEN_INTERVAL === 0) {
-    for (const p of game.players) {
-      if (p.hp > 0) p.hp = Math.min(C.HP, p.hp + 1);
-    }
-  }
   for (const p of game.players) {
     p.goal = onBank(p.slot, p.goal, game.tick);
     const next = p.chargeUntil ? p : advance(p, p.goal, 1 / C.HZ);
@@ -130,7 +119,6 @@ export function stepDuel(game: SkillshotState) {
     if (p.markedUntil <= game.tick) p.markedUntil = 0;
   }
 
-  const { w, h } = fieldSize(game.tick);
   const hits: { missile: Missile; target: ShotFighter; at: number }[] = [];
   game.missiles = game.missiles.filter((m) => {
     const target = game.players[1 - m.owner],
@@ -151,7 +139,7 @@ export function stepDuel(game: SkillshotState) {
     }
     m.x += dx;
     m.y += dy;
-    return Math.abs(m.x) <= w + radius && Math.abs(m.y) <= h + radius;
+    return insideArena(m, game.tick, radius);
   });
 
   // 한 틱에 여러 발이 닿으면 실제 도착 순서로 판정하고, 정확히 동시에 쓰러진 경우만 무승부.

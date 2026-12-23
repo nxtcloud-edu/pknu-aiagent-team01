@@ -10,12 +10,15 @@ import {
   type ResultReason,
   type RoomState,
   type RoomStatus,
+  type RoomMode,
+  type JoinedPayload,
 } from '@arena/shared';
 import { createGameSession } from '../games/registry';
 import type { GameSession } from '../games/types';
 
 /** Room 이 실시간 통신 계층으로 메시지를 내보내는 통로 */
 export interface RoomChannel {
+  matched(socketId: string, payload: JoinedPayload): void;
   roomUpdate(code: string, room: RoomState): void;
   notice(code: string, notice: Notice): void;
   gameState(code: string, payload: GameStatePayload): void;
@@ -39,6 +42,7 @@ interface Seat {
 export class Room {
   readonly code: string;
   readonly gameId: GameId;
+  readonly mode: RoomMode;
   private readonly channel: RoomChannel;
 
   private status: RoomStatus = 'waiting';
@@ -50,9 +54,10 @@ export class Room {
   private session: GameSession | null = null;
   private countdownTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(code: string, gameId: GameId, channel: RoomChannel) {
+  constructor(code: string, gameId: GameId, channel: RoomChannel, mode: RoomMode = 'invite') {
     this.code = code;
     this.gameId = gameId;
+    this.mode = mode;
     this.channel = channel;
   }
 
@@ -62,6 +67,17 @@ export class Room {
 
   get isFull(): boolean {
     return this.players.length >= MAX_PLAYERS;
+  }
+
+  get canQuickJoin(): boolean {
+    return this.mode === 'quick' && this.status === 'waiting' && this.players.length === 1 && this.players[0].connected;
+  }
+
+  waitingPlayer(): { id: string; nickname: string; clientId: string; socketId: string } | null {
+    if (!this.canQuickJoin) return null;
+    const p = this.players[0],
+      seat = this.seats.get(p.id);
+    return seat?.socketId ? { id: p.id, nickname: p.nickname, clientId: seat.clientId, socketId: seat.socketId } : null;
   }
 
   findByClient(clientId: string): PlayerInfo | undefined {
@@ -165,6 +181,7 @@ export class Room {
     return {
       code: this.code,
       gameId: this.gameId,
+      mode: this.mode,
       status: this.status,
       players: this.players.map((p) => ({ ...p })),
       round: this.round,
@@ -187,7 +204,7 @@ export class Room {
     const session = createGameSession(this.gameId, {
       players: this.players.map((p) => ({ ...p })),
       emitState: (state) =>
-        this.channel.gameState(this.code, { gameId: this.gameId, round, state } as GameStatePayload),
+        this.channel.gameState(this.code, { code: this.code, gameId: this.gameId, round, state } as GameStatePayload),
       finish: ({ winnerId, reason, score }) => this.finishRound(round, winnerId, reason, score),
     });
     this.session = session;

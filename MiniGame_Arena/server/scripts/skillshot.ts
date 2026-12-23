@@ -1,7 +1,11 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import {
   BANK,
+  SKILLS,
   SKILLSHOT as C,
+  bankPoint,
+  bankPolygon,
+  insideBank,
   fieldSize,
   riverDistance,
   sideOf,
@@ -23,16 +27,47 @@ function run(game: SkillshotState, ticks: number) {
   }
   return null;
 }
-function use(g: SkillshotState, action: SkillshotInput['action'], slot = 0, point: ShotPoint = g.players[1 - slot]) {
-  const p = g.players[slot];
-  handleCommand(g, p.id, { action, seq: p.ack + 1, x: point.x, y: point.y });
+function until(game: SkillshotState, condition: () => boolean, max = 180) {
+  for (let i = 0; !condition() && i < max; i++) stepDuel(game);
+  assert.ok(condition(), '스킬 판정 대기 시간 초과');
 }
-
+function use(
+  game: SkillshotState,
+  action: SkillshotInput['action'],
+  slot = 0,
+  point: ShotPoint = game.players[1 - slot],
+) {
+  const p = game.players[slot];
+  handleCommand(game, p.id, { action, seq: p.ack + 1, x: point.x, y: point.y });
+}
 export function checkSkillshot() {
+  const noHeal = fresh();
+  noHeal.players[0].hp = 4;
+  noHeal.players[1].hp = 7;
+  for (const tick of [899, 900, 1800, 2700, 3600, 7200, 10800]) {
+    run(noHeal, tick - noHeal.tick);
+    assert.deepEqual(
+      noHeal.players.map((p) => p.hp),
+      [4, 7],
+      '시간 경과로 체력이 회복됨',
+    );
+  }
+  for (const [key, speed] of [
+    ['Q', 876],
+    ['W', 732],
+    ['R', 1272],
+  ] as const) {
+    const shot = fresh();
+    use(shot, key);
+    if (key === 'R') run(shot, 48);
+    const missile = shot.missiles[0],
+      from = { x: missile.x, y: missile.y };
+    stepDuel(shot);
+    assert.ok(Math.abs(Math.hypot(missile.x - from.x, missile.y - from.y) - speed / C.HZ) < 1e-7, key + ' 투사체 속도');
+  }
   const g = fresh(),
     [a, b] = g.players;
-  assert.equal(riverDistance({ x: -225, y: -300 }), 0);
-  assert.equal(riverDistance({ x: 225, y: 300 }), 0);
+  assert.ok(g.players.every((p) => insideBank(p.slot, p, 0)));
   assert.ok(a.x < 0 && a.y > 0 && b.x > 0 && b.y < 0);
   for (const raw of [null, {}, { action: 'hit', x: 0, y: 0, seq: 1 }, { action: 'Q', x: NaN, y: 1, seq: 1 }])
     handleCommand(g, 'a', raw);
@@ -40,140 +75,117 @@ export function checkSkillshot() {
   use(g, 'W');
   use(g, 'W');
   assert.equal(g.missiles.length, 1);
-  run(g, 64);
+  until(g, () => b.markedUntil > 0);
   assert.equal(b.hp, 10);
-  assert.ok(b.markedUntil > g.tick);
-  use(g, 'Q');
-  use(g, 'E', 0, { x: -322, y: -160 });
-  assert.equal(a.y, -111);
+  assert.equal(b.markedUntil, g.tick + 240);
+  use(g, 'E', 0, bankPoint(0, 200, 175));
+  assert.ok(insideBank(0, a, g.tick));
   use(g, 'R');
-  assert.deepEqual(a.ready, { Q: 154, W: 360, E: 544, R: 1264 });
-  run(g, 46);
-  assert.equal(b.hp, 10);
-  assert.equal(g.missiles.length, 1);
-  run(g, 2);
-  assert.equal(g.missiles[1].key, 'R');
-  run(g, 5);
-  assert.equal(b.hp, 7);
-  assert.equal(b.markedUntil, 0);
-  assert.deepEqual(a.ready, { Q: 116, W: 300, E: 484, R: 1204 });
-  run(g, 50);
-  assert.equal(b.hp, 4);
+  run(g, 47);
+  assert.ok(a.chargeUntil);
+  assert.equal(g.missiles.length, 0);
+  stepDuel(g);
+  assert.equal(g.missiles[0].key, 'R');
   use(g, 'Q');
-  run(g, 60);
-  assert.equal(b.hp, 3);
+  const ready = { ...a.ready };
+  until(g, () => b.hp === 4);
+  assert.equal(b.markedUntil, 0);
+  for (const key of SKILLS) assert.equal(a.ready[key], Math.max(g.tick, ready[key] - 60), key + ' 쿨타임 감소');
+  const hits = g.effects.filter((e) => e.type === 'hit');
+  assert.ok(hits.some((e) => e.type === 'hit' && e.key === 'R' && e.damage === 5 && e.combo));
+  assert.ok(hits.some((e) => e.type === 'hit' && e.key === 'Q' && e.damage === 1 && !e.combo));
 
-  const mark = fresh();
-  use(mark, 'W');
-  use(mark, 'R');
-  run(mark, 100);
-  assert.equal(mark.players[1].hp, 5);
   const expiry = fresh();
   use(expiry, 'W');
-  while (!expiry.players[1].markedUntil && expiry.tick < 100) stepDuel(expiry);
-  assert.equal(expiry.players[1].markedUntil, expiry.tick + 240);
+  until(expiry, () => expiry.players[1].markedUntil > 0);
   run(expiry, 240);
   assert.equal(expiry.players[1].markedUntil, 0);
   use(expiry, 'Q');
-  run(expiry, 60);
-  assert.equal(expiry.players[1].hp, 9);
+  until(expiry, () => expiry.players[1].hp === 9);
 
   const dodge = fresh();
   use(dodge, 'Q');
-  run(dodge, 45);
-  use(dodge, 'E', 1, { x: 322, y: 100 });
   run(dodge, 20);
+  use(dodge, 'E', 1, bankPoint(1, 200, -175));
+  run(dodge, 60);
   assert.equal(dodge.players[1].hp, 10);
+  const close = fresh();
+  for (const i of [0, 1]) use(close, 'move', i, { x: 0, y: 0 });
+  run(close, 90);
+  use(close, 'Q');
+  run(close, 5);
+  use(close, 'move', 1, bankPoint(1, BANK, 150));
+  run(close, 45);
+  assert.equal(close.players[1].hp, 10);
+  assert.equal(close.players[0].ready.Q, 180);
 
-  const near = fresh();
-  for (const i of [0, 1]) use(near, 'move', i, { x: 0, y: 0 });
-  run(near, 90);
-  use(near, 'Q');
-  run(near, 11); // 강둑에서 183ms 뒤 이동을 시작해도 피할 수 있다.
-  use(near, 'move', 1, { x: 2, y: -237 });
-  run(near, 45);
-  assert.equal(near.players[1].hp, 10);
-  assert.equal(near.players[0].ready.Q, 180); // 빗나갔을 때는 감소 없음
-
-  // 양쪽 강둑에서 실제로 R을 쓴 뒤 Q를 맞힌다. 판정 직전과 직후의 재사용 시각을 비교한다.
   for (const slot of [0, 1]) {
-    const close = fresh();
-    const caster = close.players[slot], target = close.players[1 - slot];
-    for (const i of [0, 1]) use(close, 'move', i, { x: 0, y: 0 });
-    run(close, 90);
-    use(close, 'R', slot);
-    run(close, 75);
-    assert.equal(target.hp, 7);
-    const readyR = caster.ready.R;
+    const fight = fresh(),
+      caster = fight.players[slot],
+      target = fight.players[1 - slot];
+    for (const i of [0, 1]) use(fight, 'move', i, { x: 0, y: 0 });
+    run(fight, 90);
+    use(fight, 'R', slot);
+    until(fight, () => target.hp === 7);
+    const r = caster.ready.R;
     for (let hit = 1; hit <= 2; hit++) {
-      use(close, 'Q', slot);
-      const q = close.missiles[0];
-      assert.equal(q.key, 'Q');
+      run(fight, Math.max(0, caster.ready.Q - fight.tick));
+      use(fight, 'Q', slot);
+      const readyQ = caster.ready.Q;
+      const q = fight.missiles.find((m) => m.key === 'Q')!;
       assert.equal(q.x, caster.x);
       assert.equal(q.y, caster.y);
-      assert.ok(Math.abs(sideOf(caster.slot) * riverDistance(q) - BANK) < 1e-6);
-      const readyQ = caster.ready.Q;
-      const flight = Math.ceil(((C.RIVER - C.RADIUS - C.SHOTS.Q.radius) * C.HZ) / C.SHOTS.Q.speed);
-      run(close, flight - 1);
-      assert.equal(caster.ready.R, readyR - (hit - 1) * 60);
-      stepDuel(close);
-      assert.equal(target.hp, 7 - hit);
-      assert.equal(caster.ready.R, readyR - hit * 60);
-      assert.equal(caster.ready.Q, readyQ - 60);
+      const oldHp = target.hp;
+      until(fight, () => target.hp === oldHp - 1);
+      assert.equal(caster.ready.R, r - hit * 60);
+      assert.equal(caster.ready.Q, Math.max(fight.tick, readyQ - 60));
       assert.deepEqual(target.ready, { Q: 0, W: 0, E: 0, R: 0 });
-      run(close, caster.ready.Q - close.tick);
     }
-    run(close, caster.ready.R - close.tick - 1);
-    use(close, 'R', slot);
+    run(fight, caster.ready.R - fight.tick - 1);
+    use(fight, 'R', slot);
     assert.equal(caster.chargeUntil, 0);
-    stepDuel(close);
-    use(close, 'R', slot);
-    assert.equal(caster.chargeUntil, close.tick + 48);
+    stepDuel(fight);
+    use(fight, 'R', slot);
+    assert.equal(caster.chargeUntil, fight.tick + 48);
   }
-
-  const windup = fresh();
+  const windup = fresh(),
+    initial = { x: windup.players[0].x, y: windup.players[0].y };
   use(windup, 'R');
   use(windup, 'E');
-  use(windup, 'move', 0, { x: -500, y: -170 });
+  use(windup, 'move', 0, bankPoint(0, 220, 100));
   run(windup, 47);
-  assert.equal(windup.players[0].x, -322);
+  assert.equal(windup.players[0].x, initial.x);
+  assert.equal(windup.players[0].y, initial.y);
   assert.equal(windup.players[0].ready.E, 0);
   assert.equal(windup.missiles.length, 0);
   stepDuel(windup);
   assert.equal(windup.missiles[0].key, 'R');
-  run(windup, 51);
-  assert.equal(windup.players[1].hp, 7);
-  assert.equal(windup.players[0].ready.R, 1200);
+  until(windup, () => windup.players[1].hp === 7);
 
-  const banks = fresh();
-  for (const i of [0, 1]) use(banks, 'move', i, { x: 0, y: 0 });
-  run(banks, 90);
-  for (const i of [0, 1]) {
-    use(banks, 'E', i);
-    const p = banks.players[i];
-    assert.ok(Math.abs(sideOf(p.slot) * riverDistance(p) - BANK) < 1e-6);
-    use(banks, 'move', i, { x: 1000 * sideOf(p.slot), y: -1000 * sideOf(p.slot) });
-  }
-  run(banks, 3510);
-  assert.deepEqual(fieldSize(banks.tick), { w: C.HALF_W, h: C.HALF_H });
+  const shrink = fresh();
+  for (const i of [0, 1]) use(shrink, 'move', i, bankPolygon(i as 0 | 1, 0)[2]);
+  run(shrink, 3600);
+  assert.deepEqual(fieldSize(shrink.tick), { w: C.HALF_W, h: C.HALF_H });
   for (let i = 0; i < 3700; i++) {
-    stepDuel(banks);
-    const { w, h } = fieldSize(banks.tick);
-    const [left, right] = banks.players;
-    assert.ok(w < C.HALF_W && h < C.HALF_H);
-    assert.equal(left.x, -right.x);
-    assert.equal(left.y, -right.y);
-    assert.ok(Math.abs(right.x) <= w && Math.abs(right.y) <= h && riverDistance(right) >= BANK);
+    stepDuel(shrink);
+    assert.ok(shrink.players.every((p) => insideBank(p.slot, p, shrink.tick)));
+    assert.ok(Math.abs(shrink.players[0].x + shrink.players[1].x) < 1e-7);
+    assert.ok(Math.abs(shrink.players[0].y + shrink.players[1].y) < 1e-7);
   }
-
+  assert.ok(fieldSize(shrink.tick).w < C.HALF_W);
+  for (const slot of [0, 1]) {
+    const p = shrink.players[slot];
+    use(shrink, 'E', slot, shrink.players[1 - slot]);
+    assert.ok(sideOf(p.slot) * riverDistance(p) >= BANK - 1e-7);
+  }
   const ko = fresh();
   ko.players[0].hp = 1;
   use(ko, 'Q', 1);
-  assert.deepEqual(run(ko, 60), { winnerId: 'b', reason: 'knockout' });
+  assert.deepEqual(run(ko, 90), { winnerId: 'b', reason: 'knockout' });
   const draw = fresh();
   draw.players.forEach((p) => {
     p.hp = 1;
     use(draw, 'Q', p.slot);
   });
-  assert.deepEqual(run(draw, 60), { winnerId: null, reason: 'knockout' });
+  assert.deepEqual(run(draw, 90), { winnerId: null, reason: 'knockout' });
 }

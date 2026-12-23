@@ -25,6 +25,9 @@ export function createRealtimeServer(httpServer: HttpServer, options: RealtimeOp
   });
 
   const channel: RoomChannel = {
+    matched: (socketId, payload) => {
+      io.to(socketId).emit('room:matched', payload);
+    },
     roomUpdate: (code, room) => {
       io.to(code).emit('room:update', room);
     },
@@ -56,6 +59,7 @@ export function createRealtimeServer(httpServer: HttpServer, options: RealtimeOp
   io.on('connection', (socket) => {
     const socketId = socket.id;
     socket.on('room:create', (req, ack) => reply(ack, () => rooms.create(socketId, req)));
+    socket.on('room:quick', (req, ack) => reply(ack, () => rooms.quickJoin(socketId, req)));
     socket.on('room:join', (req, ack) => reply(ack, () => rooms.join(socketId, req)));
     socket.on('room:leave', () => rooms.leave(socketId));
     socket.on('room:ready', (ready) => rooms.setReady(socketId, ready === true));

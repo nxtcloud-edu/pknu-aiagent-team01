@@ -7,7 +7,7 @@ export const skillshotModule: ClientGameModule<'skillshot'> = {
   id: 'skillshot',
   meta: {
     title: 'Skillshot',
-    tagline: '강 너머의 라이벌과 건틀릿 결투! 표식을 터뜨리고 순간이동으로 반격을 피해 보세요.',
+    tagline: '좁은 강을 사이에 둔 건틀릿 결투! 표식을 터뜨리고 순간이동으로 반격을 피해 보세요.',
     tags: ['실시간', '1 vs 1', '스킬 대전'],
     accent: '#64f5cd',
     iconMotion: 'animate-float',

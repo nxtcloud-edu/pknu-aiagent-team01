@@ -15,7 +15,9 @@
     "build": "npm run build -w @arena/server && npm run build -w @arena/client",
     "start": "npm run start -w @arena/server",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "smoke": "npm run smoke -w @arena/server"
+    "smoke": "npm run smoke -w @arena/server",
+    "test:skillshot": "npm run test:skillshot -w @arena/server",
+    "test:matchmaking": "npm run test:matchmaking -w @arena/server"
   },
   "engines": {
     "node": ">=20.19"

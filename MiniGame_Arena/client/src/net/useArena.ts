@@ -19,6 +19,9 @@ export function useArena() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const roomCode = useRef<string | null>(null);
   const nicknameRef = useRef('');
+  const latestRoom = useRef<RoomState | null>(null);
+  const entering = useRef(false);
+  const entryVersion = useRef(0);
 
   const toast = useCallback((message: string, kind: Notice['kind'] = 'info') => {
     const id = ++toastSeq;
@@ -27,6 +30,9 @@ export function useArena() {
   }, []);
 
   const exitRoom = useCallback(() => {
+    entryVersion.current++;
+    entering.current = false;
+    latestRoom.current = null;
     roomCode.current = null;
     setRoom(null);
     setMyId(null);
@@ -35,17 +41,25 @@ export function useArena() {
 
   const enter = useCallback(
     async (nickname: string, request: () => Promise<Ack<JoinedPayload>>): Promise<EnterResult> => {
+      if (!socket.connected) return { ok: false, error: '서버에 연결한 뒤 다시 시도해 주세요.' };
+      const version = ++entryVersion.current;
+      entering.current = true;
+      latestRoom.current = null;
       let res: Ack<JoinedPayload>;
       try {
         res = await request();
       } catch {
         return { ok: false, error: '서버 응답이 없습니다. 잠시 후 다시 시도해 주세요.' };
+      } finally {
+        if (version === entryVersion.current) entering.current = false;
       }
+      if (version !== entryVersion.current) return { ok: false, error: '입장이 취소되었습니다.' };
       if (!res.ok) return res;
       nicknameRef.current = nickname;
       roomCode.current = res.data.room.code;
       setMyId(res.data.playerId);
-      setRoom(res.data.room);
+      const newest = latestRoom.current as RoomState | null;
+      setRoom(newest?.code === res.data.room.code ? newest : res.data.room);
       setRoomParam(res.data.room.code);
       return { ok: true };
     },
@@ -75,7 +89,15 @@ export function useArena() {
     // 끊겨도 방 화면은 유지하고 '다시 연결 중' 을 보여 준다
     const onDisconnect = () => setConnected(false);
     const onRoomUpdate = (next: RoomState) => {
+      latestRoom.current = next;
       if (next.code === roomCode.current) setRoom(next);
+    };
+    const onMatched = (payload: JoinedPayload) => {
+      if (!roomCode.current && !entering.current) return;
+      roomCode.current = payload.room.code;
+      setMyId(payload.playerId);
+      setRoom(payload.room);
+      setRoomParam(payload.room.code);
     };
     const onNotice = (notice: Notice) => toast(notice.message, notice.kind);
     const onLeft = (notice: Notice) => {
@@ -88,6 +110,7 @@ export function useArena() {
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('room:update', onRoomUpdate);
+    socket.on('room:matched', onMatched);
     socket.on('room:notice', onNotice);
     socket.on('room:left', onLeft);
     setConnected(socket.connected);
@@ -95,6 +118,7 @@ export function useArena() {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('room:update', onRoomUpdate);
+      socket.off('room:matched', onMatched);
       socket.off('room:notice', onNotice);
       socket.off('room:left', onLeft);
     };
@@ -120,6 +144,21 @@ export function useArena() {
     [requestJoin, toast],
   );
 
+  const quickJoin = useCallback(
+    async (nickname: string, gameId: GameId) => {
+      const result = await enter(nickname, () =>
+        socket.timeout(ACK_TIMEOUT_MS).emitWithAck('room:quick', {
+          nickname,
+          gameId,
+          clientId: getClientId(),
+        }),
+      );
+      if (!result.ok) toast(result.error, 'warn');
+      return result.ok;
+    },
+    [enter, toast],
+  );
+
   const leaveRoom = useCallback(() => {
     socket.emit('room:leave');
     exitRoom();
@@ -129,5 +168,5 @@ export function useArena() {
     socket.emit('room:ready', ready);
   }, []);
 
-  return { connected, room, myId, toasts, createRoom, joinRoom, leaveRoom, setReady };
+  return { connected, room, myId, toasts, createRoom, quickJoin, joinRoom, leaveRoom, setReady };
 }

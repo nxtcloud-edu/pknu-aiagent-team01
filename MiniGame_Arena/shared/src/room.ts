@@ -31,12 +31,21 @@ export interface PlayerInfo {
  * finished  : 결과 화면 (둘 다 재경기를 누르면 다시 countdown)
  */
 export type RoomStatus = 'waiting' | 'countdown' | 'playing' | 'finished';
+export type RoomMode = 'invite' | 'quick';
 
 /**
  * 게임이 끝난 이유. 새 게임은 필요한 사유를 여기에 추가한다.
  * ringout: 팽이 링아웃 / goal: 에어하키 목표 점수 도달 / goldengoal: 에어하키 연장전 골든골
  */
-export type ResultReason = 'ringout' | 'timeout' | 'forfeit' | 'goal' | 'goldengoal' | 'touch' | 'goldenpoint' | 'knockout';
+export type ResultReason =
+  | 'ringout'
+  | 'timeout'
+  | 'forfeit'
+  | 'goal'
+  | 'goldengoal'
+  | 'touch'
+  | 'goldenpoint'
+  | 'knockout';
 
 export interface GameResult {
   round: number;
@@ -50,6 +59,7 @@ export interface GameResult {
 export interface RoomState {
   code: string;
   gameId: GameId;
+  mode: RoomMode;
   status: RoomStatus;
   /** slot 순으로 정렬 */
   players: PlayerInfo[];
@@ -73,7 +83,5 @@ export function isValidClientId(raw: unknown): raw is string {
 }
 
 export function sanitizeNickname(raw: unknown): string {
-  return typeof raw === 'string'
-    ? raw.replace(/\s+/g, ' ').trim().slice(0, NICKNAME_MAX_LENGTH)
-    : '';
+  return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NICKNAME_MAX_LENGTH) : '';
 }

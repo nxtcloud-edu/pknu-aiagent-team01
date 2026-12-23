@@ -54,7 +54,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
     let lastHud = -1,
       raf = 0;
     const unsub = subscribe((state) => {
-      scene.receive(state);
+      if (!scene.receive(state)) return;
       if (
         state.players[slot].ready.R > state.tick &&
         state.effects.some((e) => e.type === 'hit' && e.key === 'Q' && e.owner === slot)
@@ -117,7 +117,9 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
   return (
     <div
       className="ss-game select-none"
-      onContextMenu={(e) => { if (playing) e.preventDefault(); }}
+      onContextMenu={(e) => {
+        if (playing) e.preventDefault();
+      }}
     >
       <div className="ss-status">
         <Life slot={0} hp={hud?.players[0].hp ?? C.HP} marked={(hud?.players[0].markedUntil ?? 0) > tick} />
@@ -186,7 +188,9 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                   )}
                 </span>
                 {key === 'R' && cd > 0 && tick - rRefundTick < C.HZ * 0.45 && (
-                  <span className="ss-refund" key={rRefundTick}>−{C.REFUND}초</span>
+                  <span className="ss-refund" key={rRefundTick}>
+                    −{C.REFUND}초
+                  </span>
                 )}
                 <kbd className="font-display">{key}</kbd>
                 <span className="ss-name">{name}</span>

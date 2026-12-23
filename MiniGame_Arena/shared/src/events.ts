@@ -26,7 +26,7 @@ export interface JoinRoomRequest {
 
 /** 게임별 상태 페이로드 (gameId 로 구분되는 유니온) */
 export type GameStatePayload = {
-  [K in GameId]: { gameId: K; round: number; state: GameStateMap[K] };
+  [K in GameId]: { code: string; gameId: K; round: number; state: GameStateMap[K] };
 }[GameId];
 
 /** 게임별 입력 페이로드 */
@@ -42,6 +42,7 @@ export interface Notice {
 /** 클라이언트 → 서버 */
 export interface ClientToServerEvents {
   'room:create': (req: CreateRoomRequest, ack: (res: Ack<JoinedPayload>) => void) => void;
+  'room:quick': (req: CreateRoomRequest, ack: (res: Ack<JoinedPayload>) => void) => void;
   'room:join': (req: JoinRoomRequest, ack: (res: Ack<JoinedPayload>) => void) => void;
   'room:leave': () => void;
   /** 대기실 준비 / 결과 화면 재경기 토글 */
@@ -51,6 +52,8 @@ export interface ClientToServerEvents {
 
 /** 서버 → 클라이언트 */
 export interface ServerToClientEvents {
+  /** 공개 대기방을 합칠 때 이동한 플레이어에게 새 방과 좌석을 알린다. */
+  'room:matched': (payload: JoinedPayload) => void;
   'room:update': (room: RoomState) => void;
   'room:notice': (notice: Notice) => void;
   /** 이 연결이 방에서 빠짐 (다른 탭이 같은 플레이어로 들어온 경우 등) */

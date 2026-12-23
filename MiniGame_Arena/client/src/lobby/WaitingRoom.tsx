@@ -38,6 +38,7 @@ export function WaitingRoom({ room, myId, onReady, onLeave }: Props) {
   const me = room.players.find((p) => p.id === myId);
   const rival = room.players.find((p) => p.id !== myId);
   const full = room.players.length === MAX_PLAYERS;
+  const quick = room.mode === 'quick';
   const share = useShareTarget();
   const link = share ? buildInviteLink(share.origin, room.code) : null;
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
@@ -53,9 +54,17 @@ export function WaitingRoom({ room, myId, onReady, onLeave }: Props) {
 
   const rivalOffline = !!rival && !rival.connected;
   const canReady = full && !rivalOffline;
-  const readyLabel = !full ? '상대를 기다리는 중…' : rivalOffline ? '상대 재접속 대기 중…' : me?.ready ? '준비 취소' : '준비 완료!';
+  const readyLabel = !full
+    ? '상대를 기다리는 중…'
+    : rivalOffline
+      ? '상대 재접속 대기 중…'
+      : me?.ready
+        ? '준비 취소'
+        : '준비 완료!';
   const hint = !full
-    ? '친구가 들어오면 준비할 수 있어요.'
+    ? quick
+      ? '상대를 찾고 있어요. 기다리는 동안 아래에서 조작법을 확인해 주세요.'
+      : '친구가 들어오면 준비할 수 있어요.'
     : rivalOffline
       ? '상대가 다시 연결되면 준비할 수 있어요.'
       : me?.ready
@@ -68,12 +77,24 @@ export function WaitingRoom({ room, myId, onReady, onLeave }: Props) {
         <Button variant="ghost" size="sm" onClick={onLeave}>
           ← 로비로
         </Button>
-        <span className="rounded-full bg-navy-900/80 px-4 py-1.5 font-display text-sm ring-1 ring-white/10" style={{ color: meta.accent }}>
+        <span
+          className="rounded-full bg-navy-900/80 px-4 py-1.5 font-display text-sm ring-1 ring-white/10"
+          style={{ color: meta.accent }}
+        >
           {meta.title} 대기실
         </span>
       </header>
 
       <Panel className="mt-6 p-6 text-center sm:p-8">
+        {quick && (
+          <p role="status" className="mb-4 font-bold text-ok">
+            {rivalOffline
+              ? '상대의 재접속을 기다리고 있어요…'
+              : full
+                ? '상대를 찾았어요! 조작법을 확인하고 준비해 주세요.'
+                : '같은 게임의 상대를 찾고 있어요…'}
+          </p>
+        )}
         <p className="font-display text-sm tracking-[0.3em] text-white/45">ROOM CODE</p>
         <div className="mt-3 flex justify-center gap-2 sm:gap-3" aria-label={`방 코드 ${room.code}`}>
           {room.code.split('').map((ch, i) => (
@@ -107,13 +128,15 @@ export function WaitingRoom({ room, myId, onReady, onLeave }: Props) {
             {copied === 'code' ? '복사됨!' : '코드만 복사'}
           </Button>
         </div>
-        {share && <p className="mx-auto mt-3 max-w-xl text-xs leading-relaxed text-white/50">{SCOPE_INFO[share.scope].hint}</p>}
+        {share && (
+          <p className="mx-auto mt-3 max-w-xl text-xs leading-relaxed text-white/50">{SCOPE_INFO[share.scope].hint}</p>
+        )}
       </Panel>
 
       <div className="mt-6 grid items-stretch gap-4 sm:grid-cols-[1fr_auto_1fr]">
-        <SlotCard player={room.players.find((p) => p.slot === 0)} slot={0} myId={myId} meta={meta} />
+        <SlotCard player={room.players.find((p) => p.slot === 0)} slot={0} myId={myId} meta={meta} quick={quick} />
         <div className="grid place-items-center font-display text-3xl text-white/30">VS</div>
-        <SlotCard player={room.players.find((p) => p.slot === 1)} slot={1} myId={myId} meta={meta} />
+        <SlotCard player={room.players.find((p) => p.slot === 1)} slot={1} myId={myId} meta={meta} quick={quick} />
       </div>
 
       <div className="mt-8 flex flex-col items-center gap-3">
@@ -152,7 +175,19 @@ export function WaitingRoom({ room, myId, onReady, onLeave }: Props) {
   );
 }
 
-function SlotCard({ player, slot, myId, meta }: { player?: PlayerInfo; slot: PlayerSlot; myId: string; meta: GameMeta }) {
+function SlotCard({
+  player,
+  slot,
+  myId,
+  meta,
+  quick,
+}: {
+  player?: PlayerInfo;
+  slot: PlayerSlot;
+  myId: string;
+  meta: GameMeta;
+  quick: boolean;
+}) {
   const { Icon } = meta;
   const color = slotColor(slot);
   if (!player) {
@@ -160,7 +195,9 @@ function SlotCard({ player, slot, myId, meta }: { player?: PlayerInfo; slot: Pla
       <div className="flex min-h-56 flex-col items-center justify-center rounded-3xl border-2 border-dashed border-white/15 bg-navy-900/30 p-6 text-center">
         <div className="size-20 animate-pulse rounded-full border-2 border-dashed border-white/25" />
         <p className="mt-4 font-display text-xl text-white/60">빈 자리</p>
-        <p className="mt-1 text-sm text-white/40">초대 링크나 방 코드를 친구에게 보내세요</p>
+        <p className="mt-1 text-sm text-white/40">
+          {quick ? '같은 게임을 선택한 상대를 기다리는 중이에요' : '초대 링크나 방 코드를 친구에게 보내세요'}
+        </p>
       </div>
     );
   }

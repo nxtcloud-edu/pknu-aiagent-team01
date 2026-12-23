@@ -3,9 +3,9 @@ import {
   advance,
   blinkEnd,
   clamp,
-  fieldSize,
   onBank,
   type PlayerSlot,
+  type Missile,
   type ShotEffect,
   type ShotKey,
   type ShotPoint,
@@ -13,7 +13,8 @@ import {
   type SkillshotState,
 } from '@arena/shared';
 import { slotColor } from '../../ui/theme';
-import { HEIGHT, WIDTH, circle, paintField, drawField, orientField, ring, tau } from './field';
+import { circle, paintField, drawField, orientField, traceArena, ring, tau } from './field';
+import { shotViewport, screenToWorld, type ShotViewport } from './viewport';
 import { charge, effect, missile } from './effects';
 import { drawFighter } from './fighters';
 import { DuelSound } from './sound';
@@ -29,7 +30,14 @@ export class Scene {
   private state: SkillshotState | null = null;
   private received = 0;
   private lastFrame = 0;
-  private effects: (ShotEffect & { firstFrame?: number })[] = [];
+  private effects: (ShotEffect & {
+    firstFrame?: number;
+    predicted?: boolean;
+    predictedTicks?: number;
+    confirmed?: number;
+  })[] = [];
+  private casts = new Map<number, { shot: Missile; sent: number }>();
+  private flightProgress = new Map<string, { ticks: number; seen: number }>();
   private seq = 0;
   private lastInput?: { seq: number; sent: number };
   private local?: ShotPoint;
@@ -37,6 +45,7 @@ export class Scene {
   private latency = 0;
   private click?: { goal: ShotPoint; time: number };
   private pointer?: ShotPoint;
+  private view?: ShotViewport;
   selected: ShotKey | null = null;
   active = false;
 
@@ -49,59 +58,72 @@ export class Scene {
   }
 
   private layout() {
-    const w = this.canvas.clientWidth,
-      h = this.canvas.clientHeight;
-    const vertical = h > w;
-    const bounds = fieldSize(this.state?.tick ?? 0);
-    const zoom = 1 + (1 - bounds.w / C.HALF_W) * (vertical ? 1.35 : 1);
-    return {
-      w,
-      h,
-      scale: zoom * (vertical ? Math.min(w / HEIGHT, h / WIDTH) : Math.min(w / WIDTH, h / HEIGHT)),
-      axis: vertical ? (this.slot ? 1 : -1) : 0,
-    };
+    const { width, height } = this.canvas.getBoundingClientRect();
+    return shotViewport(width, height, this.slot, this.state?.tick ?? 0);
   }
 
   aim(clientX: number, clientY: number) {
-    const r = this.canvas.getBoundingClientRect();
-    this.pointer = { x: clientX - r.left - r.width / 2, y: clientY - r.top - r.height / 2 };
+    this.pointer = { x: clientX, y: clientY };
   }
 
   // 축소 중에도 정지한 커서가 가리키는 지점을 현재 카메라 배율로 계산한다.
-  private target(scale: number, axis: number) {
-    if (!this.pointer || !scale) return;
-    const dx = this.pointer.x / scale,
-      dy = this.pointer.y / scale;
-    return axis ? { x: axis * dy, y: axis * dx } : { x: dx, y: dy };
+  private target(view: ShotViewport) {
+    if (!this.pointer || !view.scale) return;
+    const rect = this.canvas.getBoundingClientRect();
+    return screenToWorld(view, { x: this.pointer.x - rect.left, y: this.pointer.y - rect.top });
   }
 
   receive(state: SkillshotState) {
+    if (
+      this.state &&
+      (state.tick < this.state.tick ||
+        (state.revision !== undefined && this.state.revision !== undefined && state.revision <= this.state.revision))
+    )
+      return false;
     const now = performance.now();
     const p = state.players[this.slot];
     if (this.lastInput && p.ack === this.lastInput.seq) {
-      this.latency = this.latency * 0.4 + clamp(now - this.lastInput.sent - 12, 0, 150) * 0.6;
+      // 확인 왕복 시간의 절반만 보정해 고지연에서 이동을 두 배로 앞서 예측하지 않는다.
+      this.latency = this.latency * 0.4 + clamp((now - this.lastInput.sent) / 2, 0, 250) * 0.6;
       this.lastInput = undefined;
     }
     if (this.prediction && p.ack >= this.prediction.seq) this.prediction = undefined;
-    if (!this.state || !state.tick || state.tick < this.state.tick) {
+    if (!this.state) {
       this.local = { x: p.x, y: p.y };
       this.seq = p.ack;
       this.effects = [];
+      this.casts.clear();
+      this.flightProgress.clear();
     }
+    this.seq = Math.max(this.seq, p.ack);
     this.received = now;
     this.state = state;
     for (const e of state.effects) {
-      this.effects.push({ ...e });
-      this.sound.play(e);
+      const preview = e.owner === this.slot && e.seq !== undefined ? this.casts.get(e.seq) : undefined;
+      if (preview) this.effects = this.effects.filter((fx) => !(fx.predicted && fx.seq === e.seq));
+      this.effects.push({
+        ...e,
+        firstFrame: preview ? now : undefined,
+        predictedTicks: preview ? ((now - preview.sent) * C.HZ) / 1000 : undefined,
+        confirmed: preview ? now : undefined,
+      });
+      if (!preview) this.sound.play(e);
     }
+    for (const seq of this.casts.keys()) {
+      if (seq <= p.ack) {
+        this.casts.delete(seq);
+        this.effects = this.effects.filter((e) => !(e.predicted && e.seq === seq));
+      }
+    }
+    return true;
   }
 
   command(action: Command) {
     const p = this.state?.players[this.slot];
     if (!p || !this.state || !this.active) return;
     const tick = this.state.tick;
-    const { scale, axis } = this.layout();
-    const target = this.target(scale, axis);
+    const nextView = this.layout();
+    const target = this.target(this.view?.w === nextView.w && this.view.h === nextView.h ? this.view : nextView);
     if (!target) return;
     const sent = performance.now(),
       seq = ++this.seq;
@@ -116,6 +138,21 @@ export class Scene {
         this.prediction = { seq, sent, goal: to };
         this.click = undefined;
       }
+    } else if (
+      (action === 'Q' || action === 'W') &&
+      !p.chargeUntil &&
+      p.ready[action] <= tick &&
+      dist(this.local ?? p, target) > 0.01 &&
+      ![...this.casts.values()].some((cast) => cast.shot.key === action && sent - cast.sent < 1000)
+    ) {
+      // 발사 연출만 즉시 예측한다. 체력·표식·쿨타임은 서버 확인으로만 바뀐다.
+      const origin = this.local ?? p;
+      const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
+      const shot: Missile = { ...origin, angle, key: action, owner: this.slot, born: tick, seq };
+      const fx: ShotEffect = { ...shot, key: action, type: 'fire', tick };
+      this.casts.set(seq, { shot, sent });
+      this.effects.push({ ...fx, firstFrame: sent, predicted: true });
+      this.sound.play(fx);
     }
     this.lastInput = { seq, sent };
     this.send({ action, x: target.x, y: target.y, seq });
@@ -124,7 +161,8 @@ export class Scene {
   draw(now: number) {
     const c = this.pen,
       canvas = this.canvas;
-    const { w, h, scale, axis } = this.layout();
+    const layout = this.layout();
+    const { w, h, scale, axis } = layout;
     if (scale <= 0) return;
     const dpr = Math.min(devicePixelRatio, 2);
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -143,6 +181,9 @@ export class Scene {
     const ended = state.players.some((p) => p.hp === 0);
     const tick = state.tick + (ended ? clamp(now - this.received, 0, 800) / 1000 : age) * C.HZ;
     this.effects = this.effects.filter((e) => tick - e.tick < 45);
+    for (const [id, flight] of this.flightProgress) {
+      if (now - flight.seen > 1000) this.flightProgress.delete(id);
+    }
     const shake = this.calm
       ? 0
       : this.effects.reduce(
@@ -152,11 +193,15 @@ export class Scene {
               : amount,
           0,
         );
-    c.translate(w / 2 + shake * Math.cos(now * 0.14), h / 2 + shake * Math.sin(now * 0.12));
+    this.view = {
+      ...layout,
+      x: w / 2 + shake * Math.cos(now * 0.14),
+      y: h / 2 + shake * Math.sin(now * 0.12),
+    };
+    c.translate(this.view.x, this.view.y);
     c.scale(scale, scale);
     orientField(c, axis);
     drawField(c, this.field, tick, now);
-    const size = fieldSize(tick);
 
     const positions = state.players.map((p, i) => {
       if (p.chargeUntil || !this.active) {
@@ -165,7 +210,7 @@ export class Scene {
       }
       if (i !== this.slot) return onBank(p.slot, advance(p, p.goal, age), tick);
       // 내 클릭은 즉시 반영하고 서버 확인 뒤 작은 오차를 여러 프레임에 걸쳐 보정한다.
-      const pending = this.prediction && now - this.prediction.sent < 300 ? this.prediction : undefined;
+      const pending = this.prediction && now - this.prediction.sent < 1000 ? this.prediction : undefined;
       const predicted = advance(this.local ?? p, pending?.goal ?? p.goal, dt);
       const auth = advance(p, p.goal, age + this.latency / 1000);
       const blend = pending ? 0 : dist(predicted, auth) > 55 ? 1 : 1 - Math.exp(-dt * 26);
@@ -182,10 +227,10 @@ export class Scene {
 
     c.save();
     c.beginPath();
-    c.rect(-size.w, -size.h, size.w * 2, size.h * 2);
+    traceArena(c, tick);
     c.clip();
     const pos = positions[this.slot];
-    const cursor = this.target(scale, axis);
+    const cursor = this.target(this.view);
     if (cursor && this.active && !state.players[this.slot].chargeUntil) {
       const { x, y } = cursor;
       c.save();
@@ -236,22 +281,49 @@ export class Scene {
     }
     c.save();
     c.beginPath();
-    c.rect(-size.w - 6, -size.h - 6, 2 * size.w + 12, 2 * size.h + 12);
+    traceArena(c, tick);
     c.clip();
     for (const m of state.missiles) {
-      const launch = m.key === 'Q' && this.effects.find(
-        (e) => e.type === 'fire' && e.key === 'Q' && e.owner === m.owner && e.tick === m.born,
+      const launch = this.effects.find(
+        (e) => e.type === 'fire' && e.key === m.key && e.owner === m.owner && e.tick === m.born,
       );
       let drawTick = tick;
-      if (launch) {
+      if (launch && launch.predictedTicks !== undefined && launch.confirmed !== undefined) {
+        // 서버 승인을 기다리며 그린 내 탄은 뒤로 되감지 않고, 서버가 따라올 때까지 전진 속도를 보정한다.
+        const sinceConfirmation = (Math.max(0, now - launch.confirmed) * C.HZ) / 1000;
+        drawTick = Math.max(tick, m.born + launch.predictedTicks + sinceConfirmation * 0.25);
+      } else if (launch) {
         // 여러 스냅샷이 한 프레임에 도착해도 첫 화면은 발사 위치에서 시작한다.
         // 밀린 시간만 90ms에 걸쳐 따라잡고, 서버에서 사라진 탄은 다시 그리지 않는다.
         const visibleMs = now - (launch.firstFrame ??= now);
         const skipped = Math.max(0, tick - m.born - 1 - (visibleMs * C.HZ) / 1000);
         drawTick -= skipped * Math.max(0, 1 - visibleMs / 90);
       }
+      const id = `${m.owner}/${m.key}/${m.seq ?? m.born}`;
+      const progress = Math.max(drawTick - m.born, this.flightProgress.get(id)?.ticks ?? 0);
+      this.flightProgress.set(id, { ticks: progress, seen: now });
+      drawTick = m.born + progress;
       const length = (C.SHOTS[m.key].speed * (drawTick - state.tick)) / C.HZ;
       missile(c, { ...m, x: m.x + Math.cos(m.angle) * length, y: m.y + Math.sin(m.angle) * length }, drawTick);
+    }
+    for (const [seq, { shot, sent }] of this.casts) {
+      const elapsed = Math.max(0, now - sent) / 1000;
+      if (elapsed > 1) {
+        this.casts.delete(seq);
+        this.effects = this.effects.filter((e) => !(e.predicted && e.seq === seq));
+        continue;
+      }
+      const length = C.SHOTS[shot.key].speed * elapsed;
+      this.flightProgress.set(`${shot.owner}/${shot.key}/${seq}`, { ticks: elapsed * C.HZ, seen: now });
+      missile(
+        c,
+        {
+          ...shot,
+          x: shot.x + Math.cos(shot.angle) * length,
+          y: shot.y + Math.sin(shot.angle) * length,
+        },
+        shot.born + elapsed * C.HZ,
+      );
     }
     c.restore();
     for (const e of this.effects) effect(c, e, (tick - e.tick) / C.HZ, axis);

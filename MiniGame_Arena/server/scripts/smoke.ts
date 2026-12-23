@@ -21,6 +21,7 @@ import {
 import { startServer } from '../src/app';
 import { checkFencing } from './fencing';
 import { checkSkillshot } from './skillshot';
+import { checkSkillshotRegression } from './skillshot-regression';
 import { applyInput, createWorld, snapshot, stepWorld, type World } from '../src/games/airhockey/physics';
 
 type Bot = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -426,6 +427,7 @@ try {
   ok('펜싱 방 생성·참가, 돌진 5점 승리, 재경기');
   console.log('[Skillshot]');
   checkSkillshot();
+  checkSkillshotRegression();
   ok('진영 제한, 회피, 표식, 쿨타임, 충전, 축소, 승패');
   const s1 = await connect();
   const s2 = await connect();
