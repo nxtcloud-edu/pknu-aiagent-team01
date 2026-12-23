@@ -11,28 +11,28 @@ export type SkillshotInput =
 export const AUGMENT_INFO: Record<AugmentId, { name: string; description: string; icon: string; color: string }> = {
   riverstep: {
     name: '강 도약',
-    description: 'E 사거리가 늘어나 강을 건너 반대편 진영에 착지합니다.',
+    description: 'E 사거리 증가 · 강 건너기 가능',
     icon: '↗',
     color: '#76e9ff',
   },
-  haste: { name: '초고속 이동', description: '이동 속도가 3배가 됩니다.', icon: '»', color: '#79ffbe' },
-  triple: { name: '삼중 에너지탄', description: 'Q가 부채꼴로 3발씩 나갑니다.', icon: '⋔', color: '#7dd9ff' },
+  haste: { name: '초고속 이동', description: '이동 속도 2배', icon: '»', color: '#79ffbe' },
+  triple: { name: '삼중 에너지탄', description: 'Q를 부채꼴로 3발 발사', icon: '⋔', color: '#7dd9ff' },
   cooldown: {
     name: '가속 회로',
-    description: '모든 스킬의 쿨타임과 현재 남은 시간이 절반으로 줄어듭니다.',
+    description: '모든 쿨타임 절반 · 남은 시간 포함',
     icon: '◷',
     color: '#dab0ff',
   },
-  large: { name: '확장 탄두', description: 'Q·W·R 투사체의 크기가 1.5배가 됩니다.', icon: '◈', color: '#ffbc70' },
+  large: { name: '확장 탄두', description: '탄 크기 Q·W 1.8배, R 1.5배', icon: '◈', color: '#ffbc70' },
   stun: {
     name: '충격 표식',
-    description: 'W에 맞은 상대가 1초간 기절합니다. 궁극기 충전을 끊습니다.',
+    description: 'W 적중 시 2초 기절 및 R 충전 중단',
     icon: 'ϟ',
     color: '#ffe57c',
   },
   ink: {
     name: '먹물 안개',
-    description: '10초마다 상대 화면에 3초간 검은 안개를 뿌립니다.',
+    description: '10초마다 상대 시야 일부를 3초간 가림',
     icon: '●',
     color: '#bc9eff',
   },
@@ -63,10 +63,10 @@ export const SKILLSHOT = {
   AUGMENT_INTERVAL: 20,
   AUGMENT_PICK_TIME: 7,
   AUGMENT_LIMIT: 5,
-  STUN: 1,
+  STUN: 2,
   INK_INTERVAL: 10,
   INK_DURATION: 3,
-  LARGE_SCALE: 1.5,
+  LARGE_SCALE: { Q: 1.8, W: 1.8, R: 1.5 },
   TRIPLE_ANGLE: Math.PI / 9,
 } as const;
 
@@ -241,10 +241,11 @@ export function advance(from: ShotPoint, goal: ShotPoint, seconds: number, speed
 }
 
 export const hasAugment = (p: Pick<ShotFighter, 'augments'>, id: AugmentId) => p.augments.includes(id);
-export const moveSpeed = (p: Pick<ShotFighter, 'augments'>) => C.MOVE_SPEED * (hasAugment(p, 'haste') ? 3 : 1);
+export const moveSpeed = (p: Pick<ShotFighter, 'augments'>) => C.MOVE_SPEED * (hasAugment(p, 'haste') ? 2 : 1);
 export const skillCooldown = (p: Pick<ShotFighter, 'augments'>, key: ShotKey) =>
   C.CD[key] * (hasAugment(p, 'cooldown') ? 0.5 : 1);
-export const projectileScale = (p: Pick<ShotFighter, 'augments'>) => (hasAugment(p, 'large') ? C.LARGE_SCALE : 1);
+export const projectileScale = (p: Pick<ShotFighter, 'augments'>, key: Missile['key']) =>
+  hasAugment(p, 'large') ? C.LARGE_SCALE[key] : 1;
 export const qAngles = (p: Pick<ShotFighter, 'augments'>, angle: number) =>
   hasAugment(p, 'triple') ? [angle - C.TRIPLE_ANGLE, angle, angle + C.TRIPLE_ANGLE] : [angle];
 

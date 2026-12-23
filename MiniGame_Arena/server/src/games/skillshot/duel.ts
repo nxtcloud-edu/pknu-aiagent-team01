@@ -52,7 +52,7 @@ function fire(game: SkillshotState, p: ShotFighter, key: Missile['key']) {
   const { x, y, angle, slot: owner, ack: seq } = p;
   const angles = key === 'Q' ? qAngles(p, angle) : [angle];
   for (const [pellet, direction] of angles.entries()) {
-    game.missiles.push({ owner, key, angle: direction, x, y, seq, pellet, scale: projectileScale(p), born: game.tick });
+    game.missiles.push({ owner, key, angle: direction, x, y, seq, pellet, scale: projectileScale(p, key), born: game.tick });
   }
   game.effects.push({ type: 'fire', owner, key, angle, x, y, seq, tick: game.tick });
 }

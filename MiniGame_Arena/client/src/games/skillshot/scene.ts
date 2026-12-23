@@ -168,7 +168,7 @@ export class Scene {
         born: tick,
         seq,
         pellet,
-        scale: projectileScale(p),
+        scale: projectileScale(p, action),
       }));
       const fx: ShotEffect = { ...origin, angle, owner: this.slot, seq, key: action, type: 'fire', tick };
       this.casts.set(seq, { shots, sent });

@@ -9,7 +9,7 @@ export function charge(c: Pen, p: ShotFighter, tick: number) {
   c.save();
   c.translate(p.x, p.y);
   c.rotate(p.angle);
-  const width = C.SHOTS.R.radius * projectileScale(p);
+  const width = C.SHOTS.R.radius * projectileScale(p, 'R');
   c.fillStyle = color + '27';
   c.fillRect(0, -width, 1400, width * 2);
   c.fillStyle = color;

@@ -117,7 +117,8 @@ export function checkSkillshotAugments() {
         if (key === 'R') run(duel, 48);
         const shots = duel.missiles;
         assert.equal(shots.length, key === 'Q' && ids.includes('triple') ? 3 : 1);
-        assert(shots.every((m) => m.scale === (ids.includes('large') ? 1.5 : 1)));
+        const expectedScale = key === 'R' ? 1.5 : 1.8;
+        assert(shots.every((m) => m.scale === (ids.includes('large') ? expectedScale : 1)));
         run(duel, 120);
         assert.equal(target.hp, key === 'W' ? 10 : key === 'Q' ? 9 : 7);
         if (key === 'W') {
@@ -133,7 +134,7 @@ export function checkSkillshotAugments() {
       cast(duel, 'move', slot, goal as typeof p);
       stepDuel(duel, () => 0);
       assert(
-        Math.abs(Math.hypot(p.x - origin.x, p.y - origin.y) - (C.MOVE_SPEED * (ids.includes('haste') ? 3 : 1)) / 60) <
+        Math.abs(Math.hypot(p.x - origin.x, p.y - origin.y) - (C.MOVE_SPEED * (ids.includes('haste') ? 2 : 1)) / 60) <
           1e-7,
       );
       for (const point of [...bankPolygon(slot), bankPoint(slot, 200, 0), bankPoint(slot, 91, 0)]) {
@@ -172,7 +173,7 @@ export function checkSkillshotAugments() {
   cast(stun, 'R', 1);
   cast(stun, 'W');
   while (!enemy.stunnedUntil && stun.tick < 90) stepDuel(stun, () => 0);
-  assert(enemy.stunnedUntil > stun.tick);
+  assert.equal(enemy.stunnedUntil - stun.tick, 2 * C.HZ);
   assert.equal(enemy.chargeUntil, 0);
   const pos = { x: enemy.x, y: enemy.y };
   cast(stun, 'move', 1, bankPoint(1, 200, 120) as typeof enemy);
@@ -180,7 +181,7 @@ export function checkSkillshotAugments() {
   cast(stun, 'E', 1);
   assert.equal(enemy.ready.Q, 0);
   assert.equal(enemy.ready.E, 0);
-  run(stun, 59);
+  run(stun, 2 * C.HZ - 1);
   assert.equal(enemy.x, pos.x);
   assert.equal(enemy.y, pos.y);
   stepDuel(stun, () => 0);

@@ -2,7 +2,8 @@
   position: relative;
   --gem: clamp(48px, 7.5dvh, 68px);
   display: grid;
-  grid-template-rows: auto minmax(0,1fr) auto;
+  grid-template-rows: auto minmax(0,1fr) 84px auto;
+  grid-template-columns: minmax(0,1fr);
   justify-items: center;
   height: 100%;
   color: #e9eeff;
@@ -31,52 +32,57 @@
 .ss-warn { color: #ffcf62; border-color: #ffa23094; }
 .ss-canvas { display: block; touch-action: none; cursor: crosshair; width: 100%; height: 100%; min-height: 0; }
 .ss-arena { position: relative; min-height: 0; width: 100%; height: 100%; overflow: hidden; }
-.ss-ink { position: absolute; inset: 0; pointer-events: none; z-index: 2;
-  background: radial-gradient(ellipse at 35% 46%, #03020afa 0 34%, #03020ac9 58%, transparent 79%),
-    radial-gradient(ellipse at 78% 68%, #03020afa 0 27%, #070315dc 52%, #0005 85%);
-  animation: ss-ink 3s ease-out both;
+.ss-ink {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; transition: opacity 60ms linear;
 }
-@keyframes ss-ink { 0% { opacity: 0; } 7%,75% { opacity: 1; } 100% { opacity: 0; } }
 .ss-stun-notice { position: absolute; bottom: 46px; left: 50%; transform: translateX(-50%);
   color: #ffe879; background: #17152ce8; border: 1px solid #ffe87988; border-radius: 14px; padding: 4px 16px;
   pointer-events: none; font-weight: 900;
 }
-.ss-loadout { position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%);
-  display: flex; gap: 7px; pointer-events: auto; z-index: 3;
-}
+/* 선택 전후에 같은 공간을 사용해 맵 크기와 조준 좌표를 유지한다. */
+.ss-augment-dock { display: grid; align-items: center; width: min(96%, 820px); }
+.ss-loadout { display: flex; gap: 8px; justify-content: center; }
 .ss-owned-augment { display: grid; place-items: center; width: 27px; height: 27px; border: 1px solid #ffffff30;
   background: #090e25d9; border-radius: 8px; color: #818ba7; font-size: 20px; line-height: 1;
 }
 .ss-owned-filled { border-color: currentColor; box-shadow: 0 0 10px #a1bfff18; }
-.ss-augment-picker { position: absolute; z-index: 5; top: 10px; left: 50%; transform: translateX(-50%);
-  width: min(720px, 94%); padding: 13px; border: 1px solid #dac3ff80; border-radius: 18px;
-  background: #080c23f5; box-shadow: 0 8px 40px #0009, 0 0 35px #ac80ff24;
+.ss-augment-picker { min-width: 0; }
+.ss-augment-options { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
+.ss-augment-option {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 3px 7px;
+  padding: 7px 12px; text-align: left; border: 1px solid currentColor; border-radius: 12px;
+  background: color-mix(in srgb, currentColor 7%, transparent); cursor: pointer;
+  touch-action: manipulation; line-height: 1.25;
 }
-.ss-augment-heading { display: flex; justify-content: space-between; gap: 10px; align-items: center; color: #efe5ff;
-  font-size: 14px; margin-bottom: 10px;
+.ss-augment-option:hover, .ss-augment-option:focus-visible {
+  outline: 2px solid #fff; outline-offset: 1px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
-.ss-augment-heading strong span { color: #b89cfa; margin-left: 8px; }
-.ss-augment-heading > span { color: #dac3ff; font-size: 12px; }
-.ss-augment-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
-.ss-augment-option { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
-  padding: 13px 12px 26px; text-align: left; border: 1px solid currentColor; border-radius: 12px;
-  background: linear-gradient(145deg,#252746,#10142b); cursor: pointer; min-width: 0;
-}
-.ss-augment-option:hover,.ss-augment-option:focus-visible { outline: 2px solid #fff; outline-offset: 2px; background: #292b4d; }
-.ss-augment-icon { font-size: 26px; line-height: 1; }
+.ss-augment-icon { font-size: 21px; line-height: 1; text-align: center; }
 .ss-augment-option strong { font-size: 15px; }
-.ss-augment-option p { color: #d0d5e8; font-size: 12px; line-height: 1.5; }
-.ss-augment-option kbd { position: absolute; right: 9px; bottom: 6px; color: #c3c6db; font-size: 11px; }
-.ss-augment-time { margin-top: 10px; height: 3px; border-radius: 4px; background: #ffffff20; overflow: hidden; }
+.ss-augment-option kbd {
+  color: #fff; font: bold 12px var(--font-sans); padding: 1px 6px;
+  border: 1px solid #ffffff42; border-radius: 5px;
+}
+.ss-augment-description {
+  grid-column: 1 / -1; align-self: start; color: #dce2fa;
+  font-size: 12px; word-break: keep-all; text-wrap: balance;
+}
+.ss-augment-time { margin-top: 6px; height: 3px; border-radius: 4px; background: #ffffff20; overflow: hidden; }
 .ss-augment-time div { height: 100%; background: #cca7ff; transition: width .05s linear; }
-@media (max-width: 520px) {
-  .ss-augment-picker { padding: 9px; top: 7px; border-radius: 13px; }
-  .ss-augment-heading { font-size: 12px; gap: 4px; }
-  .ss-augment-heading > span { font-size: 10px; max-width: 112px; text-align: right; }
-  .ss-augment-options { gap: 6px; }
-  .ss-augment-option { padding: 9px 7px 22px; }
+@media (max-width: 720px), (max-height: 550px) {
+  .ss-augment-options { gap: 5px; }
+  .ss-augment-option { gap: 4px; padding: 6px; grid-template-columns: 1fr auto; }
+  .ss-augment-icon { display: none; }
   .ss-augment-option strong { font-size: 12px; }
-  .ss-augment-option p { font-size: 10px; }
+  .ss-augment-option kbd { font-size: 10px; padding: 0 3px; }
+  .ss-augment-description { font-size: 11px; }
+}
+@media (max-width: 420px) {
+  .ss-game { grid-template-rows: auto minmax(0,1fr) 98px auto; }
+  .ss-augment-option { grid-template-columns: 1fr; text-align: center; }
+  .ss-augment-option kbd { display: none; }
 }
 .ss-footer { position: relative; justify-content: center; padding: 5px 0 max(12px,env(safe-area-inset-bottom)); }
 .ss-hint { position: absolute; left: 0; display: flex; gap: 8px; align-items: center; color: #bbc4e1; font-size: 13px; }
@@ -131,4 +137,19 @@
   .ss-status { padding-block: 0; }
   .ss-footer { padding-block: 2px 6px; }
   .ss-skill kbd { width:18px; height:18px; top:28px; font-size:12px; }
+}
+
+/* 가로 휴대폰에서는 증강과 조작부가 맵 아래 한 줄을 나눠 쓴다. */
+@media (max-height: 550px) and (min-width: 540px) {
+  .ss-game {
+    grid-template-columns: minmax(0,1fr) clamp(230px, 40vw, 262px);
+    grid-template-rows: auto minmax(0,1fr) 82px;
+  }
+  .ss-status, .ss-arena { grid-column: 1 / -1; }
+  .ss-footer { padding-right: 40px; }
+  .ss-skills { gap: clamp(7px, 6vw - 25px, 16px); }
+  .ss-sound { padding: 6px; }
+  .ss-hint { display: none; }
+  .ss-augment-option kbd { display: none; }
+  .ss-augment-option { grid-template-columns: 1fr; padding: 4px; text-align: center; }
 }

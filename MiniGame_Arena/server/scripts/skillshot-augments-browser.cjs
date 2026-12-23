@@ -6,7 +6,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const base = process.env.ARENA_TEST_URL || 'http://127.0.0.1:3001/';
 const delay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, channel: process.env.ARENA_BROWSER_CHANNEL });
   const pages = await Promise.all([0, 1].map(() => browser.newPage({ viewport: { width: 1280, height: 850 } })));
   const states = [null, null],
     errors = [],
@@ -75,6 +75,16 @@ const delay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
     await Promise.all(pages.map((p) => button(p, '준비 완료!').click()));
     await a.getByText('GO!', { exact: true }).waitFor();
     await a.getByRole('complementary', { name: '증강 선택' }).waitFor({ state: 'hidden' });
+    const initialMap = await a.locator('.ss-canvas').boundingBox();
+    const checkLayout = async (p) => {
+      const map = await p.locator('.ss-canvas').boundingBox();
+      const picker = await p.locator('.ss-augment-picker').boundingBox();
+      const skills = await p.locator('.ss-skills').boundingBox();
+      assert(map.height > 0 && map.y + map.height <= picker.y + 1, '증강 선택창이 맵을 가림');
+      assert(picker.y + picker.height <= p.viewportSize().height, '증강 선택창이 화면 밖에 있음');
+      assert(picker.y + picker.height <= skills.y || picker.x + picker.width <= skills.x, '스킬 버튼을 가림');
+      assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    };
     for (let round = 1; round <= 5; round++) {
       await until(() => states[0]?.players[0].augmentOffer?.round === round, 26000);
       await a.getByRole('complementary', { name: '증강 선택' }).waitFor();
@@ -84,11 +94,16 @@ const delay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
       assert.equal(offer.options.length, 3);
       assert(offer.options.every((id) => !owned.includes(id)));
       if (round === 1) {
+        assert.deepEqual(await a.locator('.ss-canvas').boundingBox(), initialMap, '선택 중 맵 위치 변경');
+        await checkLayout(a);
         await capture(a, '18-augment-choice-desktop');
         await b.setViewportSize({ width: 390, height: 844 });
         await pause(150);
         await capture(b, '19-augment-choice-mobile');
-        assert(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await checkLayout(b);
+        await b.setViewportSize({ width: 844, height: 390 });
+        await checkLayout(b);
+        await b.setViewportSize({ width: 390, height: 844 });
         await a.reload();
         await a.getByRole('complementary', { name: '증강 선택' }).waitFor();
         await until(() => states[0]?.players[0].augmentOffer?.round === round);
