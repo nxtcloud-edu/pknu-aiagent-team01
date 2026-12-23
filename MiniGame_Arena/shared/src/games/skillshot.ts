@@ -3,7 +3,10 @@ import type { PlayerSlot } from '../room';
 export const SKILLS = ['Q', 'W', 'E', 'R'] as const;
 export type ShotKey = (typeof SKILLS)[number];
 export type ShotPoint = { x: number; y: number };
-export const AUGMENT_IDS = ['riverstep', 'haste', 'triple', 'cooldown', 'large', 'stun', 'ink'] as const;
+export const AUGMENT_IDS = [
+  'riverstep', 'haste', 'triple', 'cooldown', 'large', 'stun', 'ink',
+  'echo', 'return', 'ricochet', 'rewind', 'unstable',
+] as const;
 export type AugmentId = (typeof AUGMENT_IDS)[number];
 export type SkillshotInput =
   | (ShotPoint & { action: ShotKey | 'move'; seq: number })
@@ -11,31 +14,36 @@ export type SkillshotInput =
 export const AUGMENT_INFO: Record<AugmentId, { name: string; description: string; icon: string; color: string }> = {
   riverstep: {
     name: '강 도약',
-    description: 'E 사거리가 늘어나 강을 건너 반대편 진영에 착지합니다.',
+    description: 'E 사거리 증가 · 강 건너기 가능',
     icon: '↗',
     color: '#76e9ff',
   },
-  haste: { name: '초고속 이동', description: '이동 속도가 3배가 됩니다.', icon: '»', color: '#79ffbe' },
-  triple: { name: '삼중 에너지탄', description: 'Q가 부채꼴로 3발씩 나갑니다.', icon: '⋔', color: '#7dd9ff' },
+  haste: { name: '초고속 이동', description: '이동 속도 2배', icon: '»', color: '#79ffbe' },
+  triple: { name: '삼중 에너지탄', description: 'Q를 부채꼴로 3발 발사', icon: '⋔', color: '#7dd9ff' },
   cooldown: {
     name: '가속 회로',
-    description: '모든 스킬의 쿨타임과 현재 남은 시간이 절반으로 줄어듭니다.',
+    description: '모든 쿨타임 절반 · 남은 시간 포함',
     icon: '◷',
     color: '#dab0ff',
   },
-  large: { name: '확장 탄두', description: 'Q·W·R 투사체의 크기가 1.5배가 됩니다.', icon: '◈', color: '#ffbc70' },
+  large: { name: '확장 탄두', description: '탄 크기 Q·W 1.8배, R 1.5배', icon: '◈', color: '#ffbc70' },
   stun: {
     name: '충격 표식',
-    description: 'W에 맞은 상대가 1초간 기절합니다. 궁극기 충전을 끊습니다.',
+    description: 'W 적중 시 2초 기절 및 R 충전 중단',
     icon: 'ϟ',
     color: '#ffe57c',
   },
   ink: {
     name: '먹물 안개',
-    description: '10초마다 상대 화면에 3초간 검은 안개를 뿌립니다.',
+    description: '10초마다 상대 시야 일부를 3초간 가림',
     icon: '●',
     color: '#bc9eff',
   },
+  echo: { name: '메아리 사격', description: 'Q 0.4초 후 같은 방향으로 한 발 더', icon: '≋', color: '#86deff' },
+  return: { name: '귀환 탄환', description: '빗나간 Q가 돌아오며 피해를 줌', icon: '↶', color: '#a6f8d3' },
+  ricochet: { name: '도탄', description: 'Q·W·R이 외벽에서 한 번 반사', icon: '⤴', color: '#ffce79' },
+  rewind: { name: '시간 역행', description: 'E 사용 후 2초 내 재사용 시 복귀', icon: '⟲', color: '#c6afff' },
+  unstable: { name: '불안정한 탄환', description: 'Q 적중·사거리 끝에서 폭발 피해 1', icon: '✹', color: '#ff9989' },
 };
 
 export const SKILLSHOT = {
@@ -63,11 +71,15 @@ export const SKILLSHOT = {
   AUGMENT_INTERVAL: 20,
   AUGMENT_PICK_TIME: 7,
   AUGMENT_LIMIT: 5,
-  STUN: 1,
+  STUN: 2,
   INK_INTERVAL: 10,
   INK_DURATION: 3,
-  LARGE_SCALE: 1.5,
+  LARGE_SCALE: { Q: 1.8, W: 1.8, R: 1.5 },
   TRIPLE_ANGLE: Math.PI / 9,
+  ECHO_DELAY: 0.4,
+  REWIND_TIME: 2,
+  BLAST_RADIUS: 55,
+  BLAST_DAMAGE: 1,
 } as const;
 
 export interface AugmentOffer {
@@ -85,6 +97,7 @@ export interface ShotFighter extends ShotPoint {
   stunnedUntil: number;
   inkUntil: number;
   nextInkAt: number;
+  rewind?: ShotPoint & { bank: PlayerSlot; until: number };
   goal: ShotPoint;
   angle: number;
   hp: number;
@@ -103,12 +116,20 @@ export interface Missile extends ShotPoint {
   seq?: number;
   pellet?: number;
   scale?: number;
+  ricochet?: boolean;
+  recall?: boolean;
+  returning?: boolean;
+  unstable?: boolean;
+  echo?: boolean;
+  /** 현재 궤적의 시작 틱. 반사·귀환 전의 잔상과 예측을 분리한다. */
+  turnedAt?: number;
 }
 
 export type ShotEffect = ShotPoint & { tick: number; owner: PlayerSlot; angle: number; seq?: number } & (
     | { type: 'fire' | 'charge'; key: Exclude<ShotKey, 'E'> }
     | { type: 'blink'; key: 'E'; to: ShotPoint }
-    | { type: 'hit'; key: Exclude<ShotKey, 'E'>; damage: number; combo: boolean }
+    | { type: 'bounce' | 'recall' | 'blast'; key: Missile['key'] }
+    | { type: 'hit'; key: Exclude<ShotKey, 'E'>; damage: number; combo: boolean; splash?: boolean }
   );
 
 export interface SkillshotState {
@@ -118,6 +139,7 @@ export interface SkillshotState {
   players: ShotFighter[];
   missiles: Missile[];
   effects: ShotEffect[];
+  echoes?: { owner: PlayerSlot; tick: number; angle: number; seq: number }[];
 }
 
 const C = SKILLSHOT;
@@ -241,10 +263,11 @@ export function advance(from: ShotPoint, goal: ShotPoint, seconds: number, speed
 }
 
 export const hasAugment = (p: Pick<ShotFighter, 'augments'>, id: AugmentId) => p.augments.includes(id);
-export const moveSpeed = (p: Pick<ShotFighter, 'augments'>) => C.MOVE_SPEED * (hasAugment(p, 'haste') ? 3 : 1);
+export const moveSpeed = (p: Pick<ShotFighter, 'augments'>) => C.MOVE_SPEED * (hasAugment(p, 'haste') ? 2 : 1);
 export const skillCooldown = (p: Pick<ShotFighter, 'augments'>, key: ShotKey) =>
   C.CD[key] * (hasAugment(p, 'cooldown') ? 0.5 : 1);
-export const projectileScale = (p: Pick<ShotFighter, 'augments'>) => (hasAugment(p, 'large') ? C.LARGE_SCALE : 1);
+export const projectileScale = (p: Pick<ShotFighter, 'augments'>, key: Missile['key']) =>
+  hasAugment(p, 'large') ? C.LARGE_SCALE[key] : 1;
 export const qAngles = (p: Pick<ShotFighter, 'augments'>, angle: number) =>
   hasAugment(p, 'triple') ? [angle - C.TRIPLE_ANGLE, angle, angle + C.TRIPLE_ANGLE] : [angle];
 

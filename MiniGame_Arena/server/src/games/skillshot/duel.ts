@@ -9,13 +9,13 @@ import {
   qAngles,
   hasAugment,
   bankPoint,
-  insideArena,
   onBank,
   type Missile,
   type ShotFighter,
   type SkillshotInput,
   type SkillshotState,
 } from '@arena/shared';
+import { fly, type Impact } from './flight';
 import { pickAugment, stepAugments } from './augments';
 
 export function createDuel(players: readonly Pick<ShotFighter, 'id' | 'slot'>[]): SkillshotState {
@@ -48,11 +48,21 @@ export function createDuel(players: readonly Pick<ShotFighter, 'id' | 'slot'>[])
   };
 }
 
-function fire(game: SkillshotState, p: ShotFighter, key: Missile['key']) {
-  const { x, y, angle, slot: owner, ack: seq } = p;
-  const angles = key === 'Q' ? qAngles(p, angle) : [angle];
+function fire(game: SkillshotState, p: ShotFighter, key: Missile['key'], echo?: { angle: number; seq: number }) {
+  const { x, y, slot: owner } = p;
+  const { angle, seq } = echo ?? { angle: p.angle, seq: p.ack };
+  const angles = key === 'Q' && !echo ? qAngles(p, angle) : [angle];
   for (const [pellet, direction] of angles.entries()) {
-    game.missiles.push({ owner, key, angle: direction, x, y, seq, pellet, scale: projectileScale(p), born: game.tick });
+    game.missiles.push({
+      owner, key, angle: direction, x, y, seq, pellet, scale: projectileScale(p, key), born: game.tick,
+      ricochet: hasAugment(p, 'ricochet'),
+      recall: key === 'Q' && hasAugment(p, 'return'),
+      unstable: key === 'Q' && hasAugment(p, 'unstable'),
+      echo: !!echo,
+    });
+  }
+  if (key === 'Q' && !echo && hasAugment(p, 'echo')) {
+    (game.echoes ??= []).push({ owner, angle, seq, tick: game.tick + C.ECHO_DELAY * C.HZ });
   }
   game.effects.push({ type: 'fire', owner, key, angle, x, y, seq, tick: game.tick });
 }
@@ -84,7 +94,16 @@ export function handleCommand(game: SkillshotState, id: string, raw: unknown) {
     p.goal = onBank(p.bank, { x, y });
     return;
   }
-  if (p.chargeUntil || p.stunnedUntil > game.tick || p.ready[action] > game.tick) return;
+  if (p.chargeUntil || p.stunnedUntil > game.tick) return;
+  // 역행은 첫 E의 재사용 대기시간을 재설정하지 않는다.
+  if (action === 'E' && p.rewind && game.tick <= p.rewind.until) {
+    const { x, y, bank } = p.rewind;
+    const angle = Math.atan2(y - p.y, x - p.x);
+    game.effects.push({ type: 'blink', key: 'E', tick: game.tick, owner: p.slot, x: p.x, y: p.y, angle, to: { x, y } });
+    Object.assign(p, { x, y, bank, angle, goal: { x, y }, rewind: undefined });
+    return;
+  }
+  if (p.ready[action] > game.tick) return;
 
   const distance = Math.hypot(y - p.y, x - p.x);
   if (action === 'E' && distance < 0.01) return;
@@ -93,6 +112,9 @@ export function handleCommand(game: SkillshotState, id: string, raw: unknown) {
   if (action === 'E') {
     const to = fighterBlink(p, angle);
     if (Math.hypot(to.x - p.x, to.y - p.y) < 0.01) return;
+    if (hasAugment(p, 'rewind')) {
+      p.rewind = { x: p.x, y: p.y, bank: p.bank, until: game.tick + C.REWIND_TIME * C.HZ };
+    }
     game.effects.push({ ...event, type: 'blink', key: action, to });
     p.x = to.x;
     p.y = to.y;
@@ -107,21 +129,19 @@ export function handleCommand(game: SkillshotState, id: string, raw: unknown) {
   if (action === 'Q' || action === 'W') fire(game, p, action);
 }
 
-/** 한 틱 동안 상대 이동까지 고려한 첫 접촉 시점. 순간이동은 틱을 시작하기 전에 끝난다. */
-function contact(x: number, y: number, dx: number, dy: number, radius: number) {
-  const c = x * x + y * y - radius * radius;
-  if (c <= 0) return 0;
-  const a = dx * dx + dy * dy,
-    b = x * dx + y * dy;
-  const d = b * b - a * c;
-  return b < 0 && d >= 0 ? (-b - Math.sqrt(d)) / a : Infinity;
-}
-
-function hit(game: SkillshotState, missile: Missile, target: ShotFighter) {
+function hit(game: SkillshotState, { missile, splash }: Impact) {
+  const target = game.players[1 - missile.owner];
   const { owner, key, angle } = missile;
   const caster = game.players[owner];
+  // 벽 폭발만 맞으면 표식과 쿨타임에는 영향을 주지 않는다.
+  if (splash) {
+    target.hp = Math.max(0, target.hp - C.BLAST_DAMAGE);
+    game.effects.push({ type: 'hit', tick: game.tick, key, owner, x: target.x, y: target.y, angle,
+      damage: C.BLAST_DAMAGE, combo: false, splash: true });
+    return;
+  }
   const combo = key !== 'W' && target.markedUntil > game.tick;
-  const damage = C.SHOTS[key].damage + (combo ? 2 : 0);
+  const damage = C.SHOTS[key].damage + (combo ? 2 : 0) + (missile.unstable ? C.BLAST_DAMAGE : 0);
   target.markedUntil = key === 'W' ? game.tick + C.MARK * C.HZ : 0;
   target.hp = Math.max(0, target.hp - damage);
   if (key === 'W' && hasAugment(caster, 'stun')) {
@@ -155,39 +175,19 @@ export function stepDuel(game: SkillshotState, random: () => number = Math.rando
     const bounded = onBank(p.bank, next);
     p.x = bounded.x;
     p.y = bounded.y;
+    if (p.rewind && game.tick > p.rewind.until) p.rewind = undefined;
     if (p.markedUntil <= game.tick) p.markedUntil = 0;
   }
 
-  const hits: { missile: Missile; target: ShotFighter; at: number }[] = [];
-  game.missiles = game.missiles.filter((m) => {
-    const target = game.players[1 - m.owner],
-      prev = before[target.slot];
-    const { speed } = C.SHOTS[m.key];
-    const radius = C.SHOTS[m.key].radius * (m.scale ?? 1);
-    const dx = (Math.cos(m.angle) * speed) / C.HZ,
-      dy = (Math.sin(m.angle) * speed) / C.HZ;
-    const at = contact(
-      m.x - prev.x,
-      m.y - prev.y,
-      dx - (target.x - prev.x),
-      dy - (target.y - prev.y),
-      C.RADIUS + radius,
-    );
-    if (at <= 1) {
-      hits.push({ missile: m, target, at });
-      return false;
-    }
-    m.x += dx;
-    m.y += dy;
-    return insideArena(m, radius);
-  });
+  const hits: Impact[] = [];
+  game.missiles = game.missiles.filter(m => fly(game, m, before, hits));
 
   // 한 틱에 여러 발이 닿으면 실제 도착 순서로 판정하고, 정확히 동시에 쓰러진 경우만 무승부.
   let koAt = Infinity;
-  for (const { missile, target, at } of hits.sort((a, b) => a.at - b.at)) {
-    if (at > koAt + 1e-8) break;
-    hit(game, missile, target);
-    if (!target.hp) koAt = at;
+  for (const impact of hits.sort((a, b) => a.at - b.at)) {
+    if (impact.at > koAt + 1e-8) break;
+    hit(game, impact);
+    if (!game.players[1 - impact.missile.owner].hp) koAt = impact.at;
   }
   if (Number.isFinite(koAt)) {
     return { winnerId: game.players.find((p) => p.hp > 0)?.id ?? null, reason: 'knockout' as const };
@@ -197,6 +197,13 @@ export function stepDuel(game: SkillshotState, random: () => number = Math.rando
       p.chargeUntil = 0;
       fire(game, p, 'R');
     }
+  }
+  if (game.echoes?.length) {
+    game.echoes = game.echoes.filter(shot => {
+      if (game.tick < shot.tick) return true;
+      fire(game, game.players[shot.owner], 'Q', shot);
+      return false;
+    });
   }
   stepAugments(game, random);
   return null;

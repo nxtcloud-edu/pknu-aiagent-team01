@@ -46,7 +46,10 @@ export class DuelSound {
         tone(690, 900, 0.24, 0.13);
         tone(1380, 1320, 0.38, 0.08, 'sine', 0.055);
       }
-    } else if (e.type === 'charge') tone(110, 900, 0.95, 0.09, 'triangle');
+    } else if (e.type === 'blast') tone(150, 32, 0.28, 0.18, 'sawtooth');
+    else if (e.type === 'bounce') tone(1650, 920, 0.11, 0.08);
+    else if (e.type === 'recall') tone(340, 950, 0.19, 0.08);
+    else if (e.type === 'charge') tone(110, 900, 0.95, 0.09, 'triangle');
     else if (e.type === 'blink') tone(310, 1800, 0.23, 0.1);
     else if (e.key === 'R') tone(280, 37, 0.55, 0.15, 'sawtooth');
     else if (e.key === 'W') tone(770, 410, 0.32, 0.1);

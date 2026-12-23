@@ -16,6 +16,41 @@ import { Sigil, skillInfo } from './icons';
 import { Scene } from './scene';
 import './skillshot.css';
 
+/** 서버의 남은 시간으로 투명도를 계산해 재접속해도 처음부터 짙어지지 않는다. */
+function Ink({ until, tick }: { until: number; tick: number }) {
+  const remaining = (until - tick) / (C.INK_DURATION * C.HZ);
+  const rotation = Math.floor(until / (C.INK_INTERVAL * C.HZ)) * 90;
+  return (
+    <svg className="ss-ink" viewBox="-300 -300 600 600" aria-hidden="true"
+      style={{ opacity: Math.min(1, remaining * 1.25) }}>
+      <defs>
+        <radialGradient id="ss-ink-tone" cx="44%" cy="35%" r="70%">
+          <stop stopColor="#211439" />
+          <stop offset=".7" stopColor="#0a071a" />
+          <stop offset="1" stopColor="#04020d" />
+        </radialGradient>
+        <g id="ss-splat" fill="url(#ss-ink-tone)">
+          <path d="M-83 -28 C-114 -70 -61 -44 -58 -80 Q-55 -112 -35 -88
+            C-9 -49 22 -119 51 -74 S70 -58 94 -62 Q113 -64 93 -36
+            C67 -5 133 22 84 46 S73 96 41 74 Q13 53 -5 104
+            C-25 148 -19 59 -53 70 S-117 64 -88 34 Q-68 9 -114 4 Q-153 -7 -99 -10 Q-72 -11 -83 -28Z" />
+          <circle cx="-91" cy="-65" r="10" /><circle cx="-115" cy="-80" r="5" />
+          <circle cx="87" cy="83" r="14" /><circle cx="114" cy="101" r="5" />
+          <ellipse cx="-9" cy="138" rx="6" ry="10" />
+          <path d="M-31 -48 Q-15 -65 10 -64 M25 -66 l6 1" stroke="#c7adff" strokeOpacity=".34"
+            strokeWidth="6" strokeLinecap="round" fill="none" />
+        </g>
+      </defs>
+      <g transform={`rotate(${rotation % 360})`}>
+        <use href="#ss-splat" transform="translate(-106 -74) rotate(-15)" />
+        <use href="#ss-splat" transform="translate(117 76) rotate(22) scale(.87)" />
+        <use href="#ss-splat" transform="translate(106 -134) rotate(72) scale(.43)" />
+        <use href="#ss-splat" transform="translate(-85 135) rotate(30) scale(.55)" />
+      </g>
+    </svg>
+  );
+}
+
 function Life({ slot, hp, marked }: { slot: PlayerSlot; hp: number; marked: boolean }) {
   const color = slotColor(slot);
   return (
@@ -69,7 +104,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
       if (!scene.receive(state)) return;
       if (
         state.players[slot].ready.R > state.tick &&
-        state.effects.some((e) => e.type === 'hit' && e.key === 'Q' && e.owner === slot)
+        state.effects.some((e) => e.type === 'hit' && !e.splash && e.key === 'Q' && e.owner === slot)
       ) {
         setRRefundTick(state.tick);
       }
@@ -145,7 +180,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
           <svg aria-hidden viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" strokeWidth="2" fill="none">
             <path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" />
           </svg>
-          {owned.length >= C.AUGMENT_LIMIT ? '증강 5 / 5' : offer ? `선택 ${offerSeconds}초` : `증강 ${remaining}초`}
+          {owned.length >= C.AUGMENT_LIMIT ? '증강 5 / 5' : offer ? `자동 선택 ${offerSeconds}초` : `증강 ${remaining}초`}
         </div>
         <Life slot={1} hp={hud?.players[1].hp ?? C.HP} marked={(hud?.players[1].markedUntil ?? 0) > tick} />
       </div>
@@ -165,23 +200,16 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
             select(null);
           }}
         />
-        {playing && (me?.inkUntil ?? 0) > tick && <div key={me?.inkUntil} className="ss-ink" aria-hidden="true" />}
+        {playing && me && me.inkUntil > tick && <Ink until={me.inkUntil} tick={tick} />}
         {playing && (me?.stunnedUntil ?? 0) > tick && (
           <div className="ss-stun-notice" role="status">
             기절
           </div>
         )}
-        {playing && offer && (
+      </div>
+      <div className="ss-augment-dock">
+        {playing && offer ? (
           <aside className="ss-augment-picker" aria-label="증강 선택">
-            <div className="ss-augment-heading">
-              <strong>
-                전투 증강{' '}
-                <span>
-                  {owned.length + 1} / {C.AUGMENT_LIMIT}
-                </span>
-              </strong>
-              <span role="timer">{offerSeconds}초 · 미선택 시 자동 획득</span>
-            </div>
             <div className="ss-augment-options">
               {offer.options.map((id, index) => {
                 const info = AUGMENT_INFO[id];
@@ -198,8 +226,8 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                       {info.icon}
                     </span>
                     <strong>{info.name}</strong>
-                    <p>{info.description}</p>
                     <kbd>{index + 1}</kbd>
+                    <span className="ss-augment-description">{info.description}</span>
                   </button>
                 );
               })}
@@ -210,26 +238,27 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
               />
             </div>
           </aside>
+        ) : (
+          <div className="ss-loadout" aria-label="보유 증강">
+            {Array.from({ length: C.AUGMENT_LIMIT }, (_, i) => {
+              const id = owned[i] as AugmentId | undefined,
+                info = id ? AUGMENT_INFO[id] : null;
+              return (
+                <span
+                  key={i}
+                  className={'ss-owned-augment ' + (info ? 'ss-owned-filled' : '')}
+                  style={{ color: info?.color }}
+                  title={info ? `${info.name} — ${info.description}` : '아직 획득하지 않은 증강'}
+                  aria-label={info?.name ?? '빈 증강 슬롯'}
+                >
+                  {info?.icon ?? '·'}
+                </span>
+              );
+            })}
+          </div>
         )}
       </div>
       <div className="ss-footer">
-        <div className="ss-loadout" aria-label="보유 증강">
-          {Array.from({ length: C.AUGMENT_LIMIT }, (_, i) => {
-            const id = owned[i] as AugmentId | undefined,
-              info = id ? AUGMENT_INFO[id] : null;
-            return (
-              <span
-                key={i}
-                className={'ss-owned-augment ' + (info ? 'ss-owned-filled' : '')}
-                style={{ color: info?.color }}
-                title={info ? `${info.name} — ${info.description}` : '아직 획득하지 않은 증강'}
-                aria-label={info?.name ?? '빈 증강 슬롯'}
-              >
-                {info?.icon ?? '·'}
-              </span>
-            );
-          })}
-        </div>
         <div className="ss-hint">
           <span style={{ color: slotColor(slot) }}>P{slot + 1}</span>
           {selected ? '발사 지점을 선택하세요' : touch ? '탭 이동 · 스킬 선택 후 조준' : '클릭 이동 · 커서 방향 시전'}
@@ -239,6 +268,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
             const { color, name, tip } = skillInfo[key];
             const cd = Math.max(0, (me?.ready[key] ?? 0) - tick) / C.HZ;
             const charging = key === 'R' && (me?.chargeUntil ?? 0) > tick;
+            const rewind = key === 'E' && me?.rewind && me.rewind.until >= tick ? me.rewind : null;
             const baseCd = me ? skillCooldown(me, key) : C.CD[key];
             return (
               <button
@@ -246,18 +276,26 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                 type="button"
                 className="ss-skill"
                 aria-pressed={key === selected}
-                aria-label={key + ' ' + name}
-                disabled={!playing || cd > 0 || !!me?.chargeUntil || (me?.stunnedUntil ?? 0) > tick}
-                title={`${key} · ${name} (${baseCd}초) — ${tip}`}
-                style={{ color }}
+                aria-label={rewind ? 'E 시간 역행' : key + ' ' + name}
+                disabled={!playing || (!rewind && cd > 0) || !!me?.chargeUntil || (me?.stunnedUntil ?? 0) > tick}
+                title={rewind ? 'E · 원래 위치로 즉시 복귀' : `${key} · ${name} (${baseCd}초) — ${tip}`}
+                style={{ color: rewind ? AUGMENT_INFO.rewind.color : color }}
                 onClick={() => {
                   engine.current?.sound.unlock();
-                  select(selected === key ? null : key);
+                  if (rewind) {
+                    select(null);
+                    engine.current?.command('E');
+                  } else select(selected === key ? null : key);
                 }}
               >
                 <span className="ss-gem">
                   <Sigil skill={key} />
-                  {cd > 0 && (
+                  {rewind && (
+                    <span className="ss-cd" style={{ background: '#38176999' }}>
+                      <small>복귀</small>{((rewind.until - tick) / C.HZ).toFixed(1)}
+                    </span>
+                  )}
+                  {!rewind && cd > 0 && (
                     <span
                       className="ss-cd"
                       style={{ background: `conic-gradient(#050819e6 ${(cd * 360) / baseCd}deg, #0508198c 0deg)` }}
@@ -273,7 +311,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                   </span>
                 )}
                 <kbd className="font-display">{key}</kbd>
-                <span className="ss-name">{name}</span>
+                <span className="ss-name">{rewind ? '시간 역행' : name}</span>
               </button>
             );
           })}

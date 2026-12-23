@@ -7,6 +7,8 @@ import {
   bankSize,
   fieldSize,
   insideBank,
+  riverAlong,
+  riverDistance,
   fighterBlink,
   type AugmentId,
   type SkillshotState,
@@ -32,12 +34,100 @@ const cast = (g: SkillshotState, action: ShotKey | 'move', slot = 0, point: Shot
   const p = g.players[slot];
   handleCommand(g, p.id, { action, seq: p.ack + 1, x: point.x, y: point.y });
 };
+function checkNewAugments() {
+  const withSkills = (...ids: AugmentId[]) => {
+    const g = fresh();
+    for (const id of ids) grantAugment(g.players[0], id, 0);
+    return g;
+  };
+  const echo = withSkills('echo', 'triple');
+  cast(echo, 'Q');
+  const angle = echo.players[0].angle;
+  cast(echo, 'W', 0, bankPoint(0, 250, 90));
+  cast(echo, 'move', 0, bankPoint(0, 200, 100));
+  run(echo, 23);
+  assert(!echo.missiles.some(m => m.echo));
+  run(echo, 1);
+  const extra = echo.missiles.filter(m => m.echo);
+  assert.equal(extra.length, 1);
+  assert.equal(extra[0].angle, angle);
+  assert.equal(extra[0].x, echo.players[0].x);
+  run(echo, 60);
+  assert.equal(echo.effects.filter(e => e.type === 'fire' && e.key === 'Q').length, 2);
+
+  for (const key of ['Q','W','R'] as const) {
+    const bank = withSkills('ricochet');
+    cast(bank, key, 0, bankPoint(0, 300, 50));
+    if (key === 'R') run(bank, 48);
+    const first = bank.missiles[0].angle;
+    while (!bank.effects.some(e => e.type === 'bounce') && bank.tick < 80) stepDuel(bank);
+    const next = bank.missiles[0].angle;
+    const vec = (a: number) => ({ x: Math.cos(a), y: Math.sin(a) });
+    assert(Math.abs(riverDistance(vec(next)) + riverDistance(vec(first))) < 1e-8);
+    assert(Math.abs(riverAlong(vec(next)) - riverAlong(vec(first))) < 1e-8);
+    run(bank, 100);
+    assert.equal(bank.effects.filter(e => e.type === 'bounce').length, 1);
+    assert.equal(bank.missiles.length, 0);
+  }
+
+  const recall = withSkills('return');
+  cast(recall, 'Q', 0, bankPoint(1, 290, 80));
+  run(recall, 35);
+  assert(recall.missiles[0].returning);
+  assert.equal(recall.players[1].hp, 10);
+  const intercept = bankPoint(1, 180, 62);
+  Object.assign(recall.players[1], intercept, { goal: intercept });
+  run(recall, 15);
+  assert.equal(recall.players[1].hp, 9);
+  assert.equal(recall.missiles.length, 0);
+  const combined = withSkills('return', 'ricochet', 'unstable');
+  const offPath = bankPoint(1, 240, 130);
+  Object.assign(combined.players[1], offPath, { goal: offPath });
+  cast(combined, 'Q', 0, bankPoint(0, 200, 260));
+  run(combined, 150);
+  assert.deepEqual(combined.effects.map(e => e.type), ['fire', 'bounce', 'blast', 'recall']);
+  assert.equal(combined.missiles.length, 0);
+
+  const direct = withSkills('unstable', 'return');
+  cast(direct, 'Q');
+  run(direct, 60);
+  assert.equal(direct.players[1].hp, 8);
+  assert.equal(direct.effects.filter(e => e.type === 'blast').length, 1);
+  assert(!direct.effects.some(e => e.type === 'recall'));
+  for (const offset of [50, 90]) {
+    const splash = withSkills('unstable');
+    const near = bankPoint(1, 290, offset);
+    Object.assign(splash.players[1], near, { goal: near });
+    cast(splash, 'Q', 0, bankPoint(1, 290, 0));
+    run(splash, 40);
+    assert.equal(splash.players[1].hp, offset === 50 ? 9 : 10);
+    assert.equal(splash.players[0].ready.Q, 90);
+  }
+
+  for (const ticks of [1, 120, 121]) {
+    const rewind = withSkills('rewind', 'riverstep');
+    const p = rewind.players[0];
+    const origin = { x: p.x, y: p.y };
+    cast(rewind, 'E');
+    assert.equal(p.bank, 1);
+    const deadline = p.ready.E;
+    run(rewind, ticks);
+    cast(rewind, 'E');
+    assert.equal(p.bank, ticks <= 120 ? 0 : 1);
+    if (ticks <= 120) assert.deepEqual({ x: p.x, y: p.y }, origin);
+    assert(!p.rewind);
+    cast(rewind, 'E');
+    assert.equal(p.ready.E, deadline);
+    assert.equal(rewind.effects.filter(e => e.type === 'blink').length, ticks <= 120 ? 2 : 1);
+  }
+}
 const choose = (g: SkillshotState, slot: number, id: AugmentId, round = g.players[slot].augmentOffer?.round) => {
   const p = g.players[slot];
   handleCommand(g, p.id, { action: 'augment', seq: p.ack + 1, choice: id, offer: round });
 };
 
 export function checkSkillshotAugments() {
+  checkNewAugments();
   const g = fresh();
   run(g, 1199);
   assert(g.players.every((p) => !p.augmentOffer && !p.augments.length));
@@ -53,7 +143,7 @@ export function checkSkillshotAugments() {
     assert.equal(new Set(offer.options).size, 3);
     assert(offer.options.every((id) => !a.augments.includes(id)));
     if (round === 5) {
-      assert.deepEqual(new Set(offer.options), expected);
+      assert(offer.options.every(id => expected.has(id)));
       lastOptions = [...offer.options];
     }
     const invalid = AUGMENT_IDS.find((id) => !offer.options.includes(id))!;
@@ -76,7 +166,7 @@ export function checkSkillshotAugments() {
     assert(auto.includes(b.augments.at(-1)!));
     assert(!b.augmentOffer);
   }
-  assert.equal(expected.size, 2);
+  assert.equal(expected.size, AUGMENT_IDS.length - C.AUGMENT_LIMIT);
   assert(lastOptions.filter((id) => !g.players[0].augments.includes(id)).length === 2);
   run(g, 6000);
   assert(g.players.every((p) => p.augments.length === 5 && !p.augmentOffer && new Set(p.augments).size === 5));
@@ -102,7 +192,7 @@ export function checkSkillshotAugments() {
 
   let combos = 0,
     blinkChecks = 0;
-  for (let mask = 0; mask < 128; mask++) {
+  for (let mask = 0; mask < 2 ** AUGMENT_IDS.length; mask++) {
     const ids = AUGMENT_IDS.filter((_, i) => mask & (1 << i));
     if (ids.length > 5) continue;
     combos++;
@@ -117,9 +207,14 @@ export function checkSkillshotAugments() {
         if (key === 'R') run(duel, 48);
         const shots = duel.missiles;
         assert.equal(shots.length, key === 'Q' && ids.includes('triple') ? 3 : 1);
-        assert(shots.every((m) => m.scale === (ids.includes('large') ? 1.5 : 1)));
+        const expectedScale = key === 'R' ? 1.5 : 1.8;
+        assert(shots.every((m) => m.scale === (ids.includes('large') ? expectedScale : 1)));
         run(duel, 120);
-        assert.equal(target.hp, key === 'W' ? 10 : key === 'Q' ? 9 : 7);
+        const qDamage = (ids.includes('echo') ? 2 : 1) * (ids.includes('unstable') ? 2 : 1);
+        if (key === 'Q' && ids.includes('triple') && (ids.includes('return') || ids.includes('ricochet'))) {
+          // 빗나간 양옆 탄환도 경로가 바뀌면 추가로 맞을 수 있다.
+          assert(target.hp <= 10 - qDamage);
+        } else assert.equal(target.hp, key === 'W' ? 10 : key === 'Q' ? 10 - qDamage : 7);
         if (key === 'W') {
           assert(target.markedUntil > 0);
           assert.equal(target.stunnedUntil > 0, ids.includes('stun'));
@@ -133,7 +228,7 @@ export function checkSkillshotAugments() {
       cast(duel, 'move', slot, goal as typeof p);
       stepDuel(duel, () => 0);
       assert(
-        Math.abs(Math.hypot(p.x - origin.x, p.y - origin.y) - (C.MOVE_SPEED * (ids.includes('haste') ? 3 : 1)) / 60) <
+        Math.abs(Math.hypot(p.x - origin.x, p.y - origin.y) - (C.MOVE_SPEED * (ids.includes('haste') ? 2 : 1)) / 60) <
           1e-7,
       );
       for (const point of [...bankPolygon(slot), bankPoint(slot, 200, 0), bankPoint(slot, 91, 0)]) {
@@ -172,7 +267,7 @@ export function checkSkillshotAugments() {
   cast(stun, 'R', 1);
   cast(stun, 'W');
   while (!enemy.stunnedUntil && stun.tick < 90) stepDuel(stun, () => 0);
-  assert(enemy.stunnedUntil > stun.tick);
+  assert.equal(enemy.stunnedUntil - stun.tick, 2 * C.HZ);
   assert.equal(enemy.chargeUntil, 0);
   const pos = { x: enemy.x, y: enemy.y };
   cast(stun, 'move', 1, bankPoint(1, 200, 120) as typeof enemy);
@@ -180,7 +275,7 @@ export function checkSkillshotAugments() {
   cast(stun, 'E', 1);
   assert.equal(enemy.ready.Q, 0);
   assert.equal(enemy.ready.E, 0);
-  run(stun, 59);
+  run(stun, 2 * C.HZ - 1);
   assert.equal(enemy.x, pos.x);
   assert.equal(enemy.y, pos.y);
   stepDuel(stun, () => 0);

@@ -41,15 +41,16 @@ function use(
   handleCommand(game, p.id, { action, seq: p.ack + 1, x: point.x, y: point.y });
 }
 export function checkSkillshot() {
-  const noHeal = fresh();
-  noHeal.players[0].hp = 4;
-  noHeal.players[1].hp = 7;
+  const regen = fresh();
+  regen.players[0].hp = 4;
+  regen.players[1].hp = 7;
   for (const tick of [899, 900, 1800, 2700, 3600, 7200, 10800]) {
-    run(noHeal, tick - noHeal.tick);
+    run(regen, tick - regen.tick);
+    const heals = Math.min(4, Math.floor(tick / (15 * C.HZ)));
     assert.deepEqual(
-      noHeal.players.map((p) => p.hp),
-      [4, 7],
-      '시간 경과로 체력이 회복됨',
+      regen.players.map((p) => p.hp),
+      [4 + heals, Math.min(C.HP, 7 + heals)],
+      '첫 60초 동안 15초마다 최대 체력까지 1씩 회복',
     );
   }
   for (const [key, speed] of [

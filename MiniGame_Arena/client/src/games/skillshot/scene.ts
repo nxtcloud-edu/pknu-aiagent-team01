@@ -131,7 +131,8 @@ export class Scene {
     if (action !== 'move' && p.stunnedUntil > tick) return;
     if (action === 'E' && this.prediction?.blink && performance.now() - this.prediction.sent < 1000) return;
     const nextView = this.layout();
-    const target = this.target(this.view?.w === nextView.w && this.view.h === nextView.h ? this.view : nextView);
+    const rewind = action === 'E' && p.rewind && tick <= p.rewind.until ? p.rewind : undefined;
+    const target = rewind ?? this.target(this.view?.w === nextView.w && this.view.h === nextView.h ? this.view : nextView);
     if (!target) return;
     const sent = performance.now(),
       seq = ++this.seq;
@@ -140,8 +141,8 @@ export class Scene {
       const goal = onBank(bank, target);
       this.click = { goal, time: sent };
       this.prediction = { seq, sent, goal, bank };
-    } else if (!p.chargeUntil && action === 'E' && p.ready.E <= tick && this.local && dist(this.local, target) > 0.01) {
-      const to = fighterBlink(
+    } else if (!p.chargeUntil && action === 'E' && this.local && (rewind || (p.ready.E <= tick && dist(this.local, target) > 0.01))) {
+      const to = rewind ?? fighterBlink(
         { ...p, ...this.local, bank: this.prediction?.bank ?? p.bank },
         Math.atan2(target.y - this.local.y, target.x - this.local.x),
       );
@@ -168,7 +169,7 @@ export class Scene {
         born: tick,
         seq,
         pellet,
-        scale: projectileScale(p),
+        scale: projectileScale(p, action),
       }));
       const fx: ShotEffect = { ...origin, angle, owner: this.slot, seq, key: action, type: 'fire', tick };
       this.casts.set(seq, { shots, sent });
@@ -267,6 +268,14 @@ export class Scene {
     traceArena(c);
     c.clip();
     const pos = positions[this.slot];
+    const rewind = state.players[this.slot].rewind;
+    if (rewind && rewind.until >= tick) {
+      c.save();
+      c.translate(rewind.x, rewind.y);
+      circle(c, 0, 0, 23, '#b28aff33', '#cbb3ff88', 2);
+      ring(c, 23, '#f2e9ff', 3, -tau / 4, -tau / 4 + tau * (rewind.until - tick) / (C.REWIND_TIME * C.HZ));
+      c.restore();
+    }
     const cursor = this.target(this.view);
     if (
       cursor &&
@@ -287,7 +296,7 @@ export class Scene {
       c.stroke();
       c.restore();
       circle(c, x, y, 8, 'transparent', '#ffffffb0', 1.5);
-      if (this.selected === 'E') {
+      if (this.selected === 'E' && !rewind) {
         const p = state.players[this.slot];
         const to = fighterBlink(
           { ...p, ...pos, bank: this.prediction?.bank ?? p.bank },
@@ -330,7 +339,7 @@ export class Scene {
     traceArena(c);
     c.clip();
     for (const m of state.missiles) {
-      const launch = this.effects.find(
+      const launch = m.turnedAt !== undefined ? undefined : this.effects.find(
         (e) => e.type === 'fire' && e.key === m.key && e.owner === m.owner && e.tick === m.born,
       );
       let drawTick = tick;
@@ -345,7 +354,8 @@ export class Scene {
         const skipped = Math.max(0, tick - m.born - 1 - (visibleMs * C.HZ) / 1000);
         drawTick -= skipped * Math.max(0, 1 - visibleMs / 90);
       }
-      const id = `${m.owner}/${m.key}/${m.seq ?? m.born}/${m.pellet ?? 0}`;
+      const id = `${m.owner}/${m.key}/${m.seq ?? m.born}/${m.pellet ?? 0}` +
+        (m.echo ? '/echo' : '') + (m.turnedAt !== undefined ? '/' + m.turnedAt : '');
       const progress = Math.max(drawTick - m.born, this.flightProgress.get(id)?.ticks ?? 0);
       this.flightProgress.set(id, { ticks: progress, seen: now });
       drawTick = m.born + progress;

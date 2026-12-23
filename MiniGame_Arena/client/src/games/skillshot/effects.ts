@@ -9,7 +9,7 @@ export function charge(c: Pen, p: ShotFighter, tick: number) {
   c.save();
   c.translate(p.x, p.y);
   c.rotate(p.angle);
-  const width = C.SHOTS.R.radius * projectileScale(p);
+  const width = C.SHOTS.R.radius * projectileScale(p, 'R');
   c.fillStyle = color + '27';
   c.fillRect(0, -width, 1400, width * 2);
   c.fillStyle = color;
@@ -35,7 +35,8 @@ export function missile(c: Pen, m: Missile, tick: number) {
   const color = slotColor(m.owner);
   const trail = m.key === 'R' ? 220 : m.key === 'Q' ? C.RIVER : 106;
   const scale = m.scale ?? 1;
-  const length = Math.min(((tick - m.born) * C.SHOTS[m.key].speed) / C.HZ, trail) / scale;
+  const age = Math.max(0, tick - (m.turnedAt ?? m.born));
+  const length = Math.min((age * C.SHOTS[m.key].speed) / C.HZ, trail) / scale;
   c.save();
   c.translate(m.x, m.y);
   c.rotate(m.angle);
@@ -61,6 +62,10 @@ export function missile(c: Pen, m: Missile, tick: number) {
     c.fillRect(-length / 2, -4, length / 2 + 24, 8);
   } else {
     const orb = m.key === 'W';
+    if (m.returning || m.echo) {
+      const shade = m.returning ? '#a6f8d3' : '#86deff';
+      for (const x of [-12, -21]) poly(c, [x, -9, x + 7, 0, x, 9, x - 4, 9, x + 2, 0, x - 4, -9], shade);
+    }
     c.fillStyle = tail;
     c.beginPath();
     c.moveTo(-length, 0);
@@ -79,6 +84,7 @@ export function missile(c: Pen, m: Missile, tick: number) {
         ring(c, 21, '#ffdf70', 2.5, 0, 1.3);
       }
     } else {
+      if (m.unstable) ring(c, 15, '#ff9989', 2, tick / 6, tick / 6 + 4);
       // 양쪽 강둑 위에서도 탄두와 발사 방향을 분명히 보여 준다.
       const core = [-Math.min(40, length), 0, -4, -9, 12, 0, -4, 9];
       poly(c, core, color, '#07122c', 6);
@@ -95,6 +101,30 @@ export function effect(c: Pen, e: ShotEffect, age: number, axis: number) {
   c.save();
   c.translate(e.x, e.y);
   c.rotate(e.angle);
+  if (e.type === 'blast' && age < 0.36) {
+    const t = age / 0.36;
+    const radius = C.BLAST_RADIUS * (1 - (1 - t) ** 4);
+    c.globalAlpha = 1 - t;
+    circle(c, 0, 0, radius, '#ff693b66', '#ffbc70', 4 * (1 - t));
+    glow(c, 0, 0, C.BLAST_RADIUS, '#fff39b');
+    for (let i = 0; i < 9; i++) {
+      c.rotate(tau / 9);
+      poly(c, [radius * .55, -4, radius + 7, 0, radius * .55, 4], i % 2 ? '#ff7649' : '#fff7b5');
+    }
+  }
+  if ((e.type === 'bounce' || e.type === 'recall') && age < 0.28) {
+    const t = age / 0.28;
+    const tint = e.type === 'bounce' ? '#ffce79' : '#a6f8d3';
+    c.globalAlpha = 1 - t;
+    ring(c, 6 + t * 26, tint, 3);
+    for (const angle of [-0.65, 0, 0.65]) {
+      c.save();
+      c.rotate(angle);
+      c.translate(t * 42, 0);
+      poly(c, [-8, 0, 0, -3, 12, 0, 0, 3], tint);
+      c.restore();
+    }
+  }
   if (e.type === 'blink' && age < 0.4) {
     const t = age / 0.4;
     const dist = Math.hypot(e.to.x - e.x, e.to.y - e.y);
@@ -122,7 +152,7 @@ export function effect(c: Pen, e: ShotEffect, age: number, axis: number) {
   }
   if (e.type === 'hit' && age < 0.7) {
     // 발사와 피격이 한 프레임에 몰려도 강을 가로지른 궤적은 잠시 남긴다.
-    if (e.key === 'Q' && age < 0.13) {
+    if (e.key === 'Q' && !e.splash && age < 0.13) {
       const tail = c.createLinearGradient(-C.RIVER, 0, 0, 0);
       tail.addColorStop(0, color + '00');
       tail.addColorStop(0.6, color);
