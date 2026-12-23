@@ -34,6 +34,9 @@ button { font: inherit; }
   padding: .9rem 2rem; background: var(--card); border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 700; font-size: 1.1rem; display: flex; align-items: center; gap: .4rem; }
+button.brand { background: none; border: 0; padding: 0; color: inherit; font-family: inherit; cursor: pointer; }
+button.brand:hover { color: var(--brand-dark); }
+button.brand:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
 .brand-mark { color: var(--brand); }
 .brand small { color: var(--muted); font-weight: 500; margin-left: .35rem; font-size: .8rem; }
 .stepper { display: flex; gap: 1.25rem; list-style: none; margin: 0; padding: 0; font-size: .875rem; color: var(--muted); }
@@ -121,7 +124,12 @@ button { font: inherit; }
   font: inherit; font-weight: 400; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: 8px; resize: vertical;
 }
 .form input:focus, .form textarea:focus { outline: 2px solid var(--brand-soft); border-color: var(--brand); }
-.counter { position: absolute; right: .6rem; bottom: .4rem; font-size: .75rem; color: var(--muted); font-weight: 400; }
+.resume-field { display: grid; gap: .4rem; overflow-wrap: anywhere; }
+.resume-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.resume-heading .btn { display: inline-flex; align-items: center; gap: .35rem; color: var(--brand-dark); }
+.resume-field textarea { min-width: 0; font-size: .9rem; }
+.resume-field textarea[aria-invalid="true"] { border-color: var(--danger); }
+#resume-count { text-align: right; }
 .difficulty { border: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .difficulty legend { font-weight: 600; font-size: .9rem; margin-bottom: .35rem; }
 .difficulty label {
@@ -198,6 +206,25 @@ video:has(+ .video-overlay) { visibility: hidden; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem;
 }
 .tile.interviewer { position: absolute; inset: 0; }
+.start-clock {
+  position: absolute; top: 1rem; right: 1rem; display: flex; align-items: center; gap: .65rem;
+  padding: .5rem .95rem .5rem .55rem; border-radius: 2rem; background: #121c29f2;
+  color: #72efd2; font-size: .9rem; box-shadow: 0 3px 12px #121c2926;
+}
+.start-clock strong { color: white; }
+.start-clock.urgent { color: #ffd078; }
+.start-clock.late { background: #741f29f5; color: #ffcbc7; }
+.clock-dial {
+  position: relative; display: flex; align-items: baseline; justify-content: center;
+  width: 44px; line-height: 44px; font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.clock-dial small { font-size: .68rem; line-height: 1; }
+.clock-dial svg { position: absolute; inset: 0; transform: rotate(-90deg); fill: none; stroke: currentColor; stroke-width: 3; }
+.clock-dial circle { transition: stroke-dashoffset .25s linear; }
+@media (max-width: 700px) {
+  .start-clock { top: .5rem; right: .5rem; gap: .35rem; font-size: .75rem; padding: .3rem .65rem .3rem .3rem; }
+  .clock-dial { width: 34px; line-height: 34px; font-size: .9rem; }
+}
 .office { position: absolute; inset: 0; background: linear-gradient(105deg,#f9eee0,#c6b6a2 60%,#998470); }
 .office::before { content: ""; position: absolute; inset: 0 0 0 84%; background: repeating-linear-gradient(90deg,#593d30,#593d30 4px,#8e6650 5px,#a87e62 15px); }
 .office-window { position: absolute; inset: -4% 73% 12% -1%; background: repeating-linear-gradient(90deg,transparent 0 44%,#687077 44% 48%), linear-gradient(#b6d7ef,#fff 65%,#acc2c6); border: 10px solid #686861; box-shadow: 10px 12px 25px #5e493844; filter: blur(3px); }
