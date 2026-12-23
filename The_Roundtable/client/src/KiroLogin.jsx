@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 
-const providers = { google: 'Google', github: 'GitHub', builder: 'AWS Builder ID' };
+const providers = { organization: 'AWS 기관', google: 'Google', github: 'GitHub', builder: 'AWS Builder ID' };
 const waiting = ['starting', 'pending', 'connecting'];
 
 export default function KiroLogin({ children }) {
   const [login, setLogin] = useState({ state: 'checking' });
   const [busy, setBusy] = useState(false);
+  const [organizationEnabled, setOrganizationEnabled] = useState(false);
   const [error, setError] = useState('');
   const [sessionKey, setSessionKey] = useState(0);
   const dialog = useRef(null);
@@ -46,6 +47,7 @@ export default function KiroLogin({ children }) {
       try {
         const result = await api.loginStatus();
         if (!active) return;
+        setOrganizationEnabled(Boolean(result?.organizationEnabled));
         if (connected && result?.state !== 'connected') {
           return resetSession('세션이 만료되었습니다. 다시 로그인하세요.');
         }
@@ -132,7 +134,7 @@ export default function KiroLogin({ children }) {
                   <p>{providers[login.provider]} 계정으로 새 탭에서 아래 코드를 확인하고 승인하세요.</p>
                   <strong className="login-code">{login.challenge.code}</strong>
                   <a className="btn primary" href={login.challenge.url} target="_blank" rel="noopener noreferrer">
-                    공식 인증 페이지 열기 ↗
+                    {login.provider === 'organization' ? 'AWS 기관 인증 페이지 열기' : '공식 인증 페이지 열기'} ↗
                   </a>
                   <p className="muted">5분 안에 승인하고 이 탭으로 돌아오면 자동으로 연결됩니다. 코드와 링크를 공유하지 마세요.</p>
                 </>
@@ -147,8 +149,9 @@ export default function KiroLogin({ children }) {
                 서버에 임시 로그인 정보가 저장되며 로그아웃 또는 30분간 면접 활동이 없으면 삭제됩니다.
                 신뢰하는 서버에서만 승인하세요.
               </div>
-              {Object.entries(providers).map(([key, label]) => (
-                <button key={key} className="btn ghost" disabled={busy} onClick={() => changeLogin(key)}>
+              {Object.entries(providers).map(([key, label]) => (key !== 'organization' || organizationEnabled) && (
+                <button key={key}
+                  className={key === 'organization' ? 'btn primary' : 'btn ghost'} disabled={busy} onClick={() => changeLogin(key)}>
                   {label} 계정으로 계속
                 </button>
               ))}

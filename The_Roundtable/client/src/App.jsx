@@ -100,14 +100,22 @@ export default function App({ kiroBar, connected, openLogin }) {
     setStep('setup');
   };
 
+  const brand = (
+    <>
+      <span className="brand-mark" aria-hidden="true">◎</span> The Roundtable
+      <small>AI 압박면접</small>
+    </>
+  );
+
   return (
     <div className={`app step-${step}`}>
       {step !== 'interview' && (
         <header className="topbar">
-          <div className="brand">
-            <span className="brand-mark">◎</span> The Roundtable
-            <small>AI 압박면접</small>
-          </div>
+          {step === 'report' ? (
+            <button type="button" className="brand" onClick={handleRestart} aria-label="The Roundtable 첫 화면으로 돌아가기">
+              {brand}
+            </button>
+          ) : <div className="brand">{brand}</div>}
           <ol className="stepper">
             {STEPS.map(([key, label], i) => (
               <li key={key} className={key === step ? 'active' : STEPS.findIndex(([k]) => k === step) > i ? 'done' : ''}>
