@@ -30,7 +30,9 @@ export function visitorRoutes(visitors) {
     const acp = res.locals.session?.acp;
     res.json({ ok: true, kiroConnected: Boolean(acp?.ready), kiro: acp?.ready ? acp.agentInfo ?? null : null });
   });
-  router.get('/kiro/status', (_req, res) => res.json(status(res.locals.session)));
+  router.get('/kiro/status', (_req, res) => res.json({
+    ...status(res.locals.session), organizationEnabled: visitors.organizationEnabled,
+  }));
   router.post('/kiro/connect', (req, res) => {
     if (!req.is('application/json')) throw new HttpError(415, 'JSON 요청이 필요합니다.', 'BAD_JSON');
     const { session, cookieName, options } = res.locals;

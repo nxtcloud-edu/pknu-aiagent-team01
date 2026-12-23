@@ -22,6 +22,25 @@ cd client && npm install && npm run dev   # http://localhost:5173
 
 브라우저에서 http://localhost:5173 또는 배포된 HTTPS 주소를 연다. 카메라·마이크 권한은 localhost 또는 HTTPS에서만 동작한다.
 
+## AWS 기관 로그인 설정 (선택)
+
+기관에서 Kiro 사용 권한을 받은 사용자는 AWS IAM Identity Center로 로그인할 수 있다.
+서버 실행 환경에 기관 관리자가 안내한 AWS 액세스 포털 시작 주소와 리전을 지정한다.
+아래 예시는 서울 리전이며 `school`을 실제 기관의 포털 이름으로 바꾼다.
+
+```bash
+export KIRO_START_URL=https://school.awsapps.com/start
+export KIRO_REGION=ap-northeast-2
+```
+
+같은 터미널에서 서버를 시작하거나 아래 EC2 배포 명령을 실행한다.
+`KIRO_START_URL`을 생략하면 기존 개인 로그인만 표시한다. `KIRO_REGION`의 기본값은 서울이다.
+`workflowStateHandle`이 포함된 일회용 주소는 설정에 넣지 않는다.
+
+**AWS 기관 계정으로 계속**을 선택하면 서버가 방문자 전용 환경에서 Kiro CLI 기기 인증을 시작한다.
+**AWS 기관 인증 페이지 열기**를 눌러 본인이 요청한 코드와 일치하는지 확인하고 기관 계정으로 승인한다.
+인증 실패 시 서버 계정으로 대체하지 않는다. 기관 구독의 사용량 처리 방식은 관리자에게 확인한다.
+
 ## 방문자 로그인
 
 1. 첫 화면에서 바로 지원 정보를 작성할 수 있다. 상단의 **Kiro 로그인하기** 버튼을 눌러 팝업에서 계정 유형을 선택한다.

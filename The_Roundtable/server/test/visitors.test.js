@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import { identityCenter } from '../src/config.js';
 import { createVisitors } from '../src/visitors.js';
 import { visitorRoutes } from '../src/visitorRoutes.js';
 import { createProfile, profileMarker, readChallenge, runLogin } from '../src/kiroLogin.js';
@@ -19,6 +20,31 @@ test('공식 인증 주소와 사용자 코드만 허용한다', () => {
   assert.equal(readChallenge(url + '&token=should-not-leak'), null);
   assert.equal(readChallenge('https://app.kiro.dev/device?token=abc ABCD-EFGH'), null);
   assert.equal(readChallenge('https://app.kiro.dev/device'), null);
+});
+
+test('기관 로그인은 서버가 지정한 시작 주소와 리전으로 기기 인증을 요청한다', async () => {
+  const organization = identityCenter('https://school.awsapps.com/start/');
+  const url = 'https://device.sso.ap-northeast-2.amazonaws.com/?user_code=ABCD-EFGH';
+  const challenge = 'https://school.awsapps.com/start/#/device?user_code=ABCD-EFGH';
+  assert.throws(() => identityCenter('https://ap-northeast-2.signin.aws/platform/example/login?workflowStateHandle=test'));
+  assert.throws(() => identityCenter('https://school.awsapps.com.invalid/start'));
+  assert.throws(() => runLogin({ provider: 'organization' }), { code: 'KIRO_LOGIN_FAILED' });
+  assert.equal(readChallenge(challenge), null);
+  assert.equal(readChallenge(challenge.replace('school', 'other'), organization), null);
+  assert.deepEqual(readChallenge(challenge, organization), { url: challenge, code: 'ABCD-EFGH' });
+  assert.equal(readChallenge(url + '&token=private', organization), null);
+  let result;
+  await runLogin({
+    bin: process.execPath, profile: { cwd: process.cwd(), env: {} }, provider: 'organization', organization,
+    signal: new AbortController().signal, onChallenge(value) { result = value; },
+    spawnProcess(bin, args, options) {
+      if (args[0] === 'whoami') return spawn(bin, ['-e', 'process.exit(1)'], options);
+      assert.deepEqual(args, ['login', '--use-device-flow', '--license', 'pro',
+        '--identity-provider', 'https://school.awsapps.com/start', '--region', 'ap-northeast-2']);
+      return spawn(bin, ['-e', `console.log('${url}')`], options);
+    },
+  });
+  assert.deepEqual(result, { url, code: 'ABCD-EFGH' });
 });
 
 test('서버를 다시 시작하면 앱이 만든 만료 프로필만 삭제한다', (t) => {
@@ -63,12 +89,12 @@ test('분리된 프로필에서 안내를 읽고 사용자 승인이 끝난 뒤�
   assert.deepEqual(phases, ['whoami', 'login', 'ABCD-EFGH']);
 });
 
-async function fixture(t) {
+async function fixture(t, organization) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-test-'));
   const pending = [];
-  const visitors = createVisitors({ acpWorkspace: root, maxVisitors: 2 }, {
-    login: ({ onChallenge, profile, signal }) => new Promise((resolve) => {
-      pending.push({ resolve, profile, signal });
+  const visitors = createVisitors({ acpWorkspace: root, maxVisitors: 2, organization }, {
+    login: ({ onChallenge, profile, signal, organization, provider }) => new Promise((resolve) => {
+      pending.push({ resolve, profile, signal, organization, provider });
       onChallenge({ code: 'test-' + pending.length });
     }),
     createClient: ({ env, cwd }) => ({
@@ -94,11 +120,11 @@ async function fixture(t) {
     visitors.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  function request(endpoint, cookie = '', method = 'GET', headers = {}) {
+  function request(endpoint, cookie = '', method = 'GET', headers = {}, provider = 'google') {
     return fetch('http://127.0.0.1:' + server.address().port + '/api/' + endpoint, {
       method,
       headers: { cookie, 'Content-Type': 'application/json', ...headers },
-      body: method === 'POST' ? '{"provider":"google"}' : undefined,
+      body: method === 'POST' ? JSON.stringify({ provider }) : undefined,
     });
   }
   const start = async () => {
@@ -113,6 +139,19 @@ async function fixture(t) {
   return { start, request, visitors, pending };
 }
 
+test('서버에 기관 설정이 있어야 기관 로그인 버튼과 API가 활성화된다', async (t) => {
+  for (const org of [null, identityCenter('https://school.awsapps.com/start')]) {
+    const { request, pending } = await fixture(t, org);
+    assert.equal((await (await request('kiro/status')).json()).organizationEnabled, Boolean(org));
+    const response = await request('kiro/connect', '', 'POST', {}, 'organization');
+    assert.equal(response.status, org ? 202 : 400);
+    if (org) {
+      assert.equal(pending[0].organization, org);
+      assert.equal(pending[0].provider, 'organization');
+    } else assert.equal(pending.length, 0);
+  }
+});
+
 test('두 방문자의 로그인, 환경, 면접 기록과 로그아웃은 독립적이다', async (t) => {
   const { start, request, visitors, pending } = await fixture(t);
   const a = await start();
@@ -120,6 +159,12 @@ test('두 방문자의 로그인, 환경, 면접 기록과 로그아웃은 독�
   assert.notEqual(a, b);
   const first = pending[0].profile;
   assert.notEqual(first.home, pending[1].profile.home);
+  if (process.platform === 'win32') {
+    for (const [key, folder] of [['APPDATA', 'Roaming'], ['LOCALAPPDATA', 'Local']]) {
+      assert.equal(first.env[key], path.join(first.env.USERPROFILE, 'AppData', folder));
+      assert.ok(fs.statSync(first.env[key]).isDirectory());
+    }
+  }
   const acp = visitors.get(a.split('=')[1]).acp;
   assert.equal(acp.env.HOME, first.home);
   assert.equal(acp.env.KIRO_HOME, first.env.KIRO_HOME);

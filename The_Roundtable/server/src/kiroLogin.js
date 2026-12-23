@@ -10,7 +10,8 @@ const providers = new Map([
   ['google', ['--social', 'google']],
   ['github', ['--social', 'github']],
 ]);
-export const validProvider = (name) => providers.has(name);
+export const validProvider = (name, organization) =>
+  providers.has(name) || (name === 'organization' && Boolean(organization));
 export const profileMarker = '.roundtable-visitor';
 
 // 상위 프로세스의 AWS/Kiro 키, 홈, 키링 소켓을 방문자 프로세스에 전달하지 않는다.
@@ -26,7 +27,11 @@ export function createProfile(root) {
   };
   if (process.platform === 'win32') {
     env.SystemRoot = process.env.SystemRoot;
-    env.APPDATA = env.LOCALAPPDATA = home;
+    // Windows Kiro CLI resolves known folders relative to USERPROFILE.
+    env.APPDATA = path.join(home, 'AppData', 'Roaming');
+    env.LOCALAPPDATA = path.join(home, 'AppData', 'Local');
+    mkdirSync(env.APPDATA, { recursive: true });
+    mkdirSync(env.LOCALAPPDATA, { recursive: true });
   }
   for (const [key, name] of Object.entries({
     KIRO_HOME: '.kiro', XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share',
@@ -42,30 +47,37 @@ export function createProfile(root) {
 }
 
 // URL과 사용자용 확인 코드만 해석한다. 터미널 출력, 토큰, 임의 링크는 전달하지 않는다.
-export function readChallenge(output) {
+export function readChallenge(output, organization) {
   const text = stripVTControlCharacters(output);
   for (const match of text.matchAll(/https:\/\/[^\s<>"']+/gi)) {
     let url;
     try { url = new URL(match[0].replace(/[),.]+$/, '')); } catch { continue; }
     if (url.username || url.password || url.port) continue;
-    if (!['view.awsapps.com', 'device.sso.us-east-1.amazonaws.com', 'app.kiro.dev', 'kiro.dev',
+    const regional = organization && url.hostname === `device.sso.${organization.region}.amazonaws.com`;
+    const portal = organization && url.origin === new URL(organization.startUrl).origin;
+    if (!regional && !portal && !['view.awsapps.com', 'device.sso.us-east-1.amazonaws.com', 'app.kiro.dev', 'kiro.dev',
       'auth.kiro.dev', 'signin.aws.amazon.com'].includes(url.hostname)) continue;
     const embedded = url.searchParams.get('user_code') || new URLSearchParams(url.hash.split('?')[1]).get('user_code');
     const code = embedded || text.match(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/)?.[0];
     if (!code || !/^[A-Z0-9]{4}-?[A-Z0-9]{4}$/.test(code)) continue;
     if (/[?&](?!user_code=)/i.test(url.search + url.hash)) continue;
-    if (url.hostname === 'view.awsapps.com') {
+    if (url.hostname === 'view.awsapps.com' || portal) {
       // URL에 다른 파라미터나 CLI 출력의 일부를 포함하지 않는다.
-      return { url: 'https://view.awsapps.com/start/#/device?user_code=' + code, code };
+      return { url: url.origin + '/start/#/device?user_code=' + code, code };
     }
+    if (regional && url.pathname === '/' && !url.hash) return { url: url.href, code };
     if (!/device|activate|verify|signin|login/i.test(url.pathname + url.hash)) continue;
     return { url: url.href, code };
   }
   return null;
 }
 
-export function runLogin({ bin, profile, provider, signal, onChallenge, spawnProcess = spawn }) {
-  if (!validProvider(provider)) throw new AcpError('지원하지 않는 로그인', 'KIRO_LOGIN_FAILED');
+export function runLogin({ bin, profile, provider, organization, signal, onChallenge, spawnProcess = spawn }) {
+  if (!validProvider(provider, organization)) throw new AcpError('지원하지 않는 로그인', 'KIRO_LOGIN_FAILED');
+  const org = provider === 'organization' ? organization : null;
+  const args = org
+    ? ['--license', 'pro', '--identity-provider', org.startUrl, '--region', org.region]
+    : providers.get(provider);
   const { cwd, env } = profile;
   function run(args, check) {
     return new Promise((resolve, reject) => {
@@ -78,7 +90,7 @@ export function runLogin({ bin, profile, provider, signal, onChallenge, spawnPro
       const read = (chunk) => {
         output = (output + chunk).slice(-8192);
         if (check || shown || signal.aborted) return;
-        const challenge = readChallenge(output);
+        const challenge = readChallenge(output, org);
         if (challenge) {
           shown = true;
           clearTimeout(timer);
@@ -114,5 +126,5 @@ export function runLogin({ bin, profile, provider, signal, onChallenge, spawnPro
     });
   }
   return run(['whoami', '--format', 'json'], true)
-    .then(() => run(['login', '--use-device-flow', ...providers.get(provider)], false));
+    .then(() => run(['login', '--use-device-flow', ...args], false));
 }

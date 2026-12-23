@@ -77,7 +77,7 @@ export function createVisitors(config, { login = runLogin, createClient = (opts)
   const timer = setInterval(sweep, 10_000).unref();
 
   function start(provider) {
-    if (!validProvider(provider)) throw new HttpError(400, '로그인 방법을 선택하세요.', 'INVALID_PROVIDER');
+    if (!validProvider(provider, config.organization)) throw new HttpError(400, '로그인 방법을 선택하세요.', 'INVALID_PROVIDER');
     sweep();
     const active = [...sessions.values()].filter((s) => s.state !== 'failed');
     if (active.length >= config.maxVisitors || sessions.size >= config.maxVisitors * 3) {
@@ -93,7 +93,7 @@ export function createVisitors(config, { login = runLogin, createClient = (opts)
     async function authorize() {
       try {
         await login({
-          bin: config.kiroBin, profile, provider, signal: controller.signal,
+          bin: config.kiroBin, profile, provider, organization: config.organization, signal: controller.signal,
           onChallenge(challenge) {
             if (controller.signal.aborted) return;
             entry.state = 'pending';
@@ -126,6 +126,7 @@ export function createVisitors(config, { login = runLogin, createClient = (opts)
   }
 
   return {
+    organizationEnabled: Boolean(config.organization),
     get, start, touch, remove,
     close() {
       clearInterval(timer);
