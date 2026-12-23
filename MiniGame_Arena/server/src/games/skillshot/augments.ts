@@ -24,7 +24,6 @@ export function pickAugment(p: ShotFighter, choice: unknown, round: unknown, tic
   if (
     !offer ||
     round !== offer.round ||
-    tick >= offer.expiresAt ||
     typeof choice !== 'string' ||
     !offer.options.includes(choice as AugmentId)
   )
@@ -32,12 +31,19 @@ export function pickAugment(p: ShotFighter, choice: unknown, round: unknown, tic
   return grantAugment(p, choice as AugmentId, tick);
 }
 
-export function stepAugments(game: SkillshotState, random: () => number = Math.random) {
+// 둘 다 먼저 골라도 동일하게 3초를 보장한다. 전투 시계는 여기서 흐르지 않는다.
+export function stepSelection(game: SkillshotState, random: () => number) {
+  if (--game.pickTicks > 0) return;
   for (const p of game.players) {
     const offer = p.augmentOffer;
-    if (offer && game.tick >= offer.expiresAt) {
+    if (offer) {
       grantAugment(p, offer.options[Math.floor(random() * offer.options.length)], game.tick);
     }
+  }
+}
+
+export function stepAugments(game: SkillshotState, random: () => number = Math.random) {
+  for (const p of game.players) {
     if (p.nextInkAt && game.tick >= p.nextInkAt) {
       const target = game.players[1 - p.slot];
       target.inkUntil = game.tick + C.INK_DURATION * C.HZ;
@@ -50,10 +56,10 @@ export function stepAugments(game: SkillshotState, random: () => number = Math.r
       const j = Math.floor(random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
+    game.pickTicks = C.AUGMENT_PICK_TIME * C.HZ;
     p.augmentOffer = {
       round: game.tick / (C.AUGMENT_INTERVAL * C.HZ),
       options: pool.slice(0, 3),
-      expiresAt: game.tick + C.AUGMENT_PICK_TIME * C.HZ,
     };
   }
 }

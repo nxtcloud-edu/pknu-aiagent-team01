@@ -15,6 +15,7 @@ export function createSkillshotSession(ctx: GameContext<'skillshot'>): GameSessi
     ctx.emitState({
       revision: ++revision,
       tick: game.tick,
+      pickTicks: game.pickTicks,
       players: game.players.map((p) => ({
         ...p,
         goal: { ...p.goal },
@@ -35,6 +36,7 @@ export function createSkillshotSession(ctx: GameContext<'skillshot'>): GameSessi
     elapsed += Math.min(now - last, 250);
     last = now;
     const previous = game.tick;
+    const previousPick = game.pickTicks;
     while (elapsed >= STEP) {
       elapsed -= STEP;
       const result = stepDuel(game);
@@ -46,7 +48,9 @@ export function createSkillshotSession(ctx: GameContext<'skillshot'>): GameSessi
       }
     }
     // 60Hz 판정, 30Hz 전송. 발사·적중·순간이동은 다음 정기 전송을 기다리지 않는다.
-    if (Math.floor(previous / 2) !== Math.floor(game.tick / 2) || game.effects.length) emit();
+    if (Math.floor(previous / 2) !== Math.floor(game.tick / 2) ||
+        Math.floor(previousPick / 2) !== Math.floor(game.pickTicks / 2) ||
+        (previousPick > 0 && !game.pickTicks) || game.effects.length) emit();
   };
   return {
     emitSnapshot: emit,

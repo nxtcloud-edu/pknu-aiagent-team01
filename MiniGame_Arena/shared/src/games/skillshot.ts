@@ -68,8 +68,8 @@ export const SKILLSHOT = {
   BANK_DEPTH: 200,
   INNER_LENGTH: 260,
   OUTER_LENGTH: 135,
-  AUGMENT_INTERVAL: 20,
-  AUGMENT_PICK_TIME: 7,
+  AUGMENT_INTERVAL: 15,
+  AUGMENT_PICK_TIME: 3,
   AUGMENT_LIMIT: 5,
   STUN: 2,
   INK_INTERVAL: 10,
@@ -85,7 +85,6 @@ export const SKILLSHOT = {
 export interface AugmentOffer {
   round: number;
   options: AugmentId[];
-  expiresAt: number;
 }
 
 export interface ShotFighter extends ShotPoint {
@@ -133,6 +132,8 @@ export type ShotEffect = ShotPoint & { tick: number; owner: PlayerSlot; angle: n
   );
 
 export interface SkillshotState {
+  /** 전투 tick이 정지한 동안에만 감소하는 공통 선택 시간. */
+  pickTicks: number;
   /** 같은 틱에 여러 입력이 처리되어도 전송 순서를 구분하는 스냅샷 번호. */
   revision?: number;
   tick: number;

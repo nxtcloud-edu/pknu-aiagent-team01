@@ -16,11 +16,12 @@ import {
   type SkillshotState,
 } from '@arena/shared';
 import { fly, type Impact } from './flight';
-import { pickAugment, stepAugments } from './augments';
+import { pickAugment, stepAugments, stepSelection } from './augments';
 
 export function createDuel(players: readonly Pick<ShotFighter, 'id' | 'slot'>[]): SkillshotState {
   return {
     tick: 0,
+    pickTicks: 0,
     missiles: [],
     effects: [],
     players: players.map(({ id, slot }) => {
@@ -90,6 +91,7 @@ export function handleCommand(game: SkillshotState, id: string, raw: unknown) {
   )
     return;
   p.ack = seq;
+  if (game.pickTicks > 0) return;
   if (action === 'move') {
     p.goal = onBank(p.bank, { x, y });
     return;
@@ -161,6 +163,10 @@ const REGEN_INTERVAL = 15 * C.HZ; // 15초마다 HP +1
 const REGEN_CUTOFF = 60 * C.HZ;   // 60초 이후에는 회복 없음
 
 export function stepDuel(game: SkillshotState, random: () => number = Math.random) {
+  if (game.pickTicks > 0) {
+    stepSelection(game, random);
+    return null;
+  }
   game.tick++;
   const before = game.players.map(({ x, y }) => ({ x, y }));
   // 15초(900틱)마다 살아있는 플레이어 HP +1 회복. 60초(3600틱) 이후에는 회복 없음.

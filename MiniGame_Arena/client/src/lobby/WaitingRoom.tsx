@@ -45,7 +45,7 @@ export function WaitingRoom({ room, myId, onReady, onLeave }: Props) {
         : '준비 완료!';
   const hint = !full
     ? quick
-      ? '상대를 찾고 있어요. 기다리는 동안 아래에서 조작법을 확인해 주세요.'
+      ? '상대를 찾고 있어요. 기다리는 동안 조작법을 확인해 주세요.'
       : '친구가 들어오면 준비할 수 있어요.'
     : rivalOffline
       ? '상대가 다시 연결되면 준비할 수 있어요.'
@@ -99,6 +99,25 @@ export function WaitingRoom({ room, myId, onReady, onLeave }: Props) {
         </div>
       </Panel>
 
+      <div className="mt-6 grid items-stretch gap-4 sm:grid-cols-[1fr_auto_1fr]">
+        <SlotCard player={room.players.find((p) => p.slot === 0)} slot={0} myId={myId} meta={meta} quick={quick} />
+        <div className="grid place-items-center font-display text-3xl text-white/30">VS</div>
+        <SlotCard player={room.players.find((p) => p.slot === 1)} slot={1} myId={myId} meta={meta} quick={quick} />
+      </div>
+
+      <div className="mt-8 flex flex-col items-center gap-3">
+        <Button
+          size="lg"
+          className="min-w-64"
+          variant={!canReady || me?.ready ? 'secondary' : 'primary'}
+          disabled={!canReady}
+          onClick={() => onReady(!me?.ready)}
+        >
+          {readyLabel}
+        </Button>
+        <p className="text-sm text-white/55">{hint}</p>
+      </div>
+
       <Panel className="mt-6 grid gap-6 p-6 sm:grid-cols-2">
         <div>
           <h3 className="font-display text-lg text-white/85">조작법</h3>
@@ -118,25 +137,6 @@ export function WaitingRoom({ room, myId, onReady, onLeave }: Props) {
           </ul>
         </div>
       </Panel>
-
-      <div className="mt-6 grid items-stretch gap-4 sm:grid-cols-[1fr_auto_1fr]">
-        <SlotCard player={room.players.find((p) => p.slot === 0)} slot={0} myId={myId} meta={meta} quick={quick} />
-        <div className="grid place-items-center font-display text-3xl text-white/30">VS</div>
-        <SlotCard player={room.players.find((p) => p.slot === 1)} slot={1} myId={myId} meta={meta} quick={quick} />
-      </div>
-
-      <div className="mt-8 flex flex-col items-center gap-3">
-        <Button
-          size="lg"
-          className="min-w-64"
-          variant={!canReady || me?.ready ? 'secondary' : 'primary'}
-          disabled={!canReady}
-          onClick={() => onReady(!me?.ready)}
-        >
-          {readyLabel}
-        </Button>
-        <p className="text-sm text-white/55">{hint}</p>
-      </div>
     </main>
   );
 }
