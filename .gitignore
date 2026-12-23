@@ -3,3 +3,6 @@ node_modules/
 
 # PM2 launchers generated under the literal Windows npm prefix
 /$HOME/.local/pm2*
+
+# MiniGame Arena presentation files, assets, and generation scripts
+/deliverables/MiniGame_Arena_3min/
