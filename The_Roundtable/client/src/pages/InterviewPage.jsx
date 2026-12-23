@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { SpeechActivity, SPEECH_THRESHOLD_DB } from '../lib/media.js';
 import { cancelSpeech, describeSttError, Recognizer, speak } from '../lib/speech.js';
 import { FaceTracker } from '../lib/face.js';
+import { START_SECONDS, startCountdown } from '../lib/answerCountdown.js';
 import MediaControls, { useMediaControls } from '../MediaControls.jsx';
 
 // 화면 상태: speaking(질문 재생) → ready(답변 대기) → recording(녹음 중) ⇄ replaying(다시 듣기, 타이머 정지)
@@ -41,10 +42,12 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
   const [question, setQuestion] = useState(interview.question);
   const [phase, setPhase] = useState('speaking');
   const [elapsed, setElapsed] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(START_SECONDS);
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState(null);
   const [facePresent, setFacePresent] = useState(null);
+  const [faceMissing, setFaceMissing] = useState(false);
   const [micActive, setMicActive] = useState(false);
   const [showCaption, setShowCaption] = useState(true);
 
@@ -68,7 +71,10 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
     const t = tools.current;
     if (videoRef.current && session.stream) videoRef.current.srcObject = session.stream;
     if (session.detector && session.cameraOk && !t.face) {
-      t.face = new FaceTracker(session.detector, videoRef.current, setFacePresent);
+      t.face = new FaceTracker(session.detector, videoRef.current, (present, missing) => {
+        setFacePresent(present);
+        setFaceMissing(missing);
+      });
       t.face.watch();
     }
     return () => {
@@ -81,6 +87,11 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
       t.face = null;
     };
   }, [session]);
+
+  useEffect(() => {
+    if (phase === 'ready') return startCountdown(setSecondsLeft);
+    setSecondsLeft(START_SECONDS);
+  }, [phase]);
 
   // 녹음 중 마이크 사용 표시
   useEffect(() => {
@@ -115,7 +126,7 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
     if (paused) {
       t.recognizer?.pause();
       t.activity?.pause();
-      t.face?.pause();
+      t.face?.watch();
       stopTimer();
       return;
     }
@@ -165,7 +176,7 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
     const t = tools.current;
     stopTimer();
     t.activity?.pause();
-    t.face?.pause();
+    t.face?.watch();
     if (t.recognizer) await t.recognizer.stop();
   };
 
@@ -213,13 +224,11 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
       if (!draft.trim()) return setNotice('답변을 입력해 주세요.');
       await pauseCapture();
       if (!mounted.current) return;
-      tools.current.face?.watch();
       return submit({ transcript: draft.trim(), inputMode: 'text', metrics: collectMetrics() });
     }
     setPhase('finishing');
     await pauseCapture();
     if (!mounted.current) return;
-    tools.current.face?.watch();
     const transcript = tools.current.recognizer.text;
     const metrics = collectMetrics();
     if (!transcript) {
@@ -256,6 +265,7 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
   const over = elapsed > recommendedMs;
   const progress = Math.min(100, (elapsed / recommendedMs) * 100);
   const interviewerTalking = phase === 'speaking' || phase === 'replaying';
+  const impatient = phase === 'ready' && secondsLeft === 0;
   const busy = phase === 'analyzing' || phase === 'finishing' || phase === 'closing';
 
   return (
@@ -272,9 +282,23 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
         <div className={`tile interviewer ${interviewerTalking ? 'talking' : ''} ${busy ? 'thinking' : ''}`}>
           <SceneBoundary fallback={<div className="avatar">AI</div>}>
             <Suspense fallback={<div className="avatar">AI</div>}>
-              <Interviewer speech={speech} phase={phase} pressure={difficulty === 'pressure'} />
+              <Interviewer speech={speech} phase={phase} pressure={difficulty === 'pressure'} impatient={impatient}
+                puzzled={camera.on && faceMissing && phase !== 'closing'} />
             </Suspense>
           </SceneBoundary>
+          {phase === 'ready' && (
+            <div className={`start-clock ${impatient ? 'late' : secondsLeft <= 3 ? 'urgent' : ''}`}>
+              <div className="clock-dial" role="timer" aria-label="답변 시작까지 남은 시간">
+                <svg viewBox="0 0 44 44" aria-hidden="true">
+                  <circle cx="22" cy="22" r="19" opacity=".22" />
+                  <circle cx="22" cy="22" r="19" pathLength="100" strokeDasharray="100"
+                    strokeDashoffset={100 * (1 - secondsLeft / START_SECONDS)} />
+                </svg>
+                {secondsLeft}<small>초</small>
+              </div>
+              <strong role="status">{impatient ? '답변을 시작해 주세요' : '답변 시작까지'}</strong>
+            </div>
+          )}
           <div className="speaker-label">
             <strong>AI 면접관</strong>
             <span>{phase === 'closing' ? '수고하셨습니다' : interviewerTalking ? '질문하는 중…' : busy ? '답변을 검토하는 중…' : phase === 'recording' && !paused && answerVoice ? '듣고 있습니다' : '답변을 기다리는 중'}</span>
@@ -357,12 +381,16 @@ export default function InterviewPage({ interview, session, difficulty, onFinish
 
         <div className="timer">
           <span className={over ? 'over' : ''}>
-            {fmt(elapsed)} / {fmt(recommendedMs)}
+            {phase === 'recording' || phase === 'replaying'
+              ? `${fmt(elapsed)} / ${fmt(recommendedMs)}`
+              : `권장 답변 시간 ${fmt(recommendedMs)}`}
           </span>
           <div className="progress">
             <div className={`progress-fill ${over ? 'over' : ''}`} style={{ width: `${progress}%` }} />
           </div>
-          {over && phase === 'recording' && <small className="over">권장 시간을 넘었습니다. 답변을 마무리해 주세요.</small>}
+          {phase === 'recording' && (over
+            ? <small className="over">권장 시간을 넘었습니다. 답변을 마무리해 주세요.</small>
+            : <small>남은 권장 시간 {fmt(Math.ceil((recommendedMs - elapsed) / 1000) * 1000)}</small>)}
         </div>
 
         <div className="main-action">

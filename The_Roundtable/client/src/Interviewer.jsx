@@ -45,16 +45,18 @@ function HeadShape() {
   return <mesh geometry={geometry}><meshStandardMaterial color={skin} /></mesh>;
 }
 
-function Eye({ side, eyes, brows }) {
+function Eye({ side, eyes, brows, pupils }) {
   return <group scale={[side,1,1]}>
     <Oval p={[.79,-.15,0]} s={[.139,.239,.15]} color={skin} />
     <Oval p={[.84,-.15,.115]} s={[.062,.144,.044]} color="#bd735d" />
     <group position={[.327,-.02,.747]} rotation-y={.38}>
       <group ref={el => { eyes.current[side] = el; }}>
         <Oval s={[.173,.086,.058]} color="#fff6ec" />
-        <Oval p={[-.015,0,.05]} s={[.073,.079,.024]} color="#573a2c" />
-        <Oval p={[-.015,0,.069]} s={[.045,.05,.012]} color="#191623" />
-        <Oval p={[-.015-.023*side,.032,.08]} s={[.017,.017,.008]} color="white" />
+        <group ref={el => { pupils.current[side] = el; }}>
+          <Oval p={[-.015,0,.05]} s={[.073,.079,.024]} color="#573a2c" />
+          <Oval p={[-.015,0,.069]} s={[.045,.05,.012]} color="#191623" />
+          <Oval p={[-.015-.023*side,.032,.08]} s={[.017,.017,.008]} color="white" />
+        </group>
         <Line points={[[-.17,0,.025],[-.04,.083,.047],[.095,.07,.042],[.18,.012,.02]]} width={.012} color={hair} />
       </group>
       <group ref={el => { brows.current[side] = el; }} position={[0,.234,.024]}>
@@ -67,9 +69,11 @@ function Eye({ side, eyes, brows }) {
   </group>;
 }
 
-function Person({ phase, pressure, speech }) {
+function Person({ phase, pressure, speech, puzzled, impatient }) {
   const head = useRef(), torso = useRef(), mouth = useRef(), eyes = useRef({}), brows = useRef({});
-  const motion = useRef({ listen: 0, think: 0, ask: 0, closing: 0 });
+  const pupils = useRef({});
+  const frown = useRef();
+  const motion = useRef({ listen: 0, think: 0, ask: 0, closing: 0, surprise: 0, missingTime: 0, glance: 0, anger: 0, wait: 0 });
   useFrame(({clock}, dt) => {
     const t = clock.elapsedTime;
     const damp = (a,b,k=5) => T.MathUtils.damp(a,b,k,dt);
@@ -79,20 +83,39 @@ function Person({ phase, pressure, speech }) {
     m.listen = damp(m.listen, Number(phase === 'recording'));
     m.think = damp(m.think, Number(['analyzing','finishing'].includes(phase)));
     m.ask = damp(m.ask, Number(Boolean(speech.current)));
-    const stern = pressure ? .46 + .54*m.ask : 0;
+    // 잠깐 움찔한 뒤 시선이 먼저 움직이고 고개가 따라간다.
+    m.missingTime = puzzled ? m.missingTime + dt : 0;
+    m.surprise = damp(m.surprise, Number(puzzled), puzzled ? 10 : 5);
+    const surprise = m.surprise;
+    const flinch = surprise * Math.exp(-m.missingTime * 3.6) * Number(puzzled);
+    const scan = Math.max(0, m.missingTime - .38);
+    const gaze = surprise * Math.tanh(2.5 * Math.sin(2.1 * scan));
+    m.glance = damp(m.glance, gaze, 4);
+    // 얼굴이 안 보일 때는 두리번거리고, 돌아와도 답변을 시작하지 않으면 고개를 젓는다.
+    const annoyed = impatient && !puzzled;
+    m.wait = annoyed ? m.wait + dt : 0;
+    m.anger = damp(m.anger, Number(annoyed), 5);
+    const anger = m.anger;
+    const beat = m.wait % 5;
+    const sigh = anger * Math.sin(Math.PI*Math.min(1, beat/1.6))**2;
+    const shake = anger * Math.sin(10*beat) * Math.sin(Math.PI*Math.min(1, beat/1.25))**2;
+    const stern = pressure ? (.46 + .54*m.ask)*(1-surprise)*(1-anger) : 0;
     const nod = Math.pow(Math.max(0,Math.sin(1.52*t)),10);
-    torso.current.position.y = .014*Math.sin(2*t);
-    torso.current.rotation.x = .048*stern + .026*m.listen + .085*bow;
+    torso.current.position.y = .014*Math.sin(2*t) + .05*sigh;
+    torso.current.position.z = .32*anger - .18*sigh;
+    torso.current.rotation.x = .048*stern + .026*m.listen + .085*bow - .16*flinch + .05*surprise + .09*anger;
     head.current.rotation.set(
-      .018*Math.sin(t*3) + m.listen*.115*nod + .14*m.think + .19*Math.exp(-((t-.38)**2)/.045) + .26*bow,
-      .038*Math.sin(t*1.32) + .24*m.think,
-      .022*Math.sin(t*.91) - .038*m.listen
+      .018*Math.sin(t*3) + (m.listen*.115*nod + .14*m.think)*(1-surprise) + .19*Math.exp(-((t-.38)**2)/.045) + .26*bow - .23*flinch + .05*anger - .18*sigh,
+      .038*Math.sin(t*1.32) + .24*m.think*(1-surprise) + .25*m.glance + .20*shake,
+      .022*Math.sin(t*.91) - .038*m.listen + .14*surprise - .07*m.glance
     );
     const blink = Math.exp(-((Math.sin(t*.84+.55)*17)**2));
     for (const side of sides) {
-      eyes.current[side].scale.y = (1-.19*stern)*(1-.94*blink);
-      brows.current[side].rotation.z = .26*stern + .08*m.think*side;
-      brows.current[side].position.y = .234 - .045*stern + .021*m.ask*Math.sin(t*4);
+      eyes.current[side].scale.y = (1-.19*stern+.32*surprise+.25*flinch-.34*anger-.23*sigh)*(1-.94*blink);
+      pupils.current[side].scale.y = 1-.24*surprise;
+      pupils.current[side].position.x = side*.042*gaze;
+      brows.current[side].rotation.z = .26*stern + .08*m.think*side - .32*surprise + .54*anger;
+      brows.current[side].position.y = .234 - .045*stern + .021*m.ask*Math.sin(t*4) + (.09+.035*side)*surprise + .06*flinch - .07*anger;
     }
     // Boundary events re-anchor the estimate. Browsers without them use syllable cadence.
     const cue = speech.current;
@@ -104,8 +127,12 @@ function Person({ phase, pressure, speech }) {
       round = Number([8,9,10,11,12,13,14,15,16,17].includes(vowel));
       if (!/[\s,.?!]/.test(char)) open = (.25+.75*Math.sin(Math.PI*beat)**2)*(.84+.16*Math.sin(10*t));
     }
+    open += (1-open)*(.52*surprise+.42*flinch);
+    frown.current.scale.set(anger, anger, 1);
+    frown.current.visible = anger > .02;
+    mouth.current.visible = anger < .96;
     mouth.current.scale.y = damp(mouth.current.scale.y, 1+open*4.1, 32);
-    mouth.current.scale.x = damp(mouth.current.scale.x, 1-.32*round, 22);
+    mouth.current.scale.x = damp(mouth.current.scale.x, (1-.32*round*(1-surprise)-.55*surprise)*(1-anger), 22);
     mouth.current.position.y = -.574-.038*open;
     mouth.current.position.z = .804-.009*open;
   });
@@ -125,10 +152,14 @@ function Person({ phase, pressure, speech }) {
       <Oval p={[0,.65,-.206]} s={[.875,.731,.873]} color={hair} />
       <Oval p={[-.225,.947,.412]} s={[.704,.378,.459]} rotation-z={.28} color={hair} />
       <Oval p={[.55,.805,.362]} s={[.365,.305,.338]} rotation-z={-.68} color={hair} />
-      {sides.map(side => <Eye key={side} side={side} eyes={eyes} brows={brows} />)}
+      {sides.map(side => <Eye key={side} side={side} eyes={eyes} brows={brows} pupils={pupils} />)}
       <Oval p={[0,-.153,.796]} s={[.091,.231,.112]} color={skin} />
       <Oval p={[0,-.303,.84]} s={[.132,.088,.119]} color={skin} />
       <Line points={[[-.08,.05,.94],[0,.078,.954],[.08,.05,.94]]} width={.018} color="#302c31" />
+      <group ref={frown} position={[0,-.574,.816]} visible={false}>
+        <Line points={[[-.2,-.075,-.048],[-.115,-.022,-.016],[0,0,0],[.115,-.022,-.016],[.2,-.075,-.048]]}
+          width={.026} color="#733532" />
+      </group>
       <group ref={mouth} position={[0,-.574,.804]}>
         <Oval s={[.213,.027,.029]} color="#a6524d" />
         <Oval p={[0,.002,.015]} s={[.193,.019,.023]} color="#522836" />

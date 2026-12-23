@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { readResume } from '../lib/resume.js';
 
 const MAX_RESUME = 5000;
 
@@ -7,7 +8,30 @@ export default function SetupPage({ initial, connected, onSubmit }) {
     initial ?? { company: '', role: '', resume: '', difficulty: 'normal' },
   );
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const valid = form.company.trim() && form.role.trim() && form.resume.trim();
+  const picker = useRef(null);
+  const [reading, setReading] = useState(false);
+  const [filename, setFilename] = useState('');
+  const [fileError, setFileError] = useState('');
+  const overLimit = form.resume.length > MAX_RESUME;
+  const valid = !reading && !overLimit && form.company.trim() && form.role.trim() && form.resume.trim();
+
+  async function importResume(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    setReading(true);
+    setFileError('');
+    try {
+      const resume = await readResume(file);
+      if (form.resume.trim() && !window.confirm('입력한 자기소개서를 파일 내용으로 바꿀까요?')) return;
+      setForm(current => ({ ...current, resume }));
+      setFilename(file.name);
+    } catch (err) {
+      setFileError(err.message);
+    } finally {
+      setReading(false);
+    }
+  }
 
   const submit = (e) => {
     e.preventDefault();
@@ -33,20 +57,40 @@ export default function SetupPage({ initial, connected, onSubmit }) {
           </label>
         </div>
 
-        <label>
-          자기소개서 또는 주요 경험
+        <div className="resume-field">
+          <div className="resume-heading">
+            <label htmlFor="resume">자기소개서 또는 주요 경험</label>
+            <input ref={picker} type="file" hidden accept=".pdf,.docx" onChange={importResume} />
+            <button className="btn ghost sm" type="button" disabled={reading} onClick={() => picker.current.click()}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" />
+              </svg>
+              {reading ? '읽는 중…' : '파일 불러오기'}
+            </button>
+          </div>
+          <span className="small muted">PDF · Word(.docx) 최대 10MB · 파일은 이 브라우저에서만 읽습니다.</span>
+          {fileError && <span role="alert" className="small error-text">{fileError}</span>}
+          {filename && <span role="status" className="small ok-text">{filename}에서 가져온 내용을 확인하고 수정해 주세요.</span>}
           <textarea
+            id="resume"
+            readOnly={reading}
+            aria-invalid={overLimit}
+            aria-describedby="resume-count"
             value={form.resume}
-            onChange={set('resume')}
-            maxLength={MAX_RESUME}
+            onChange={e => {
+              set('resume')(e);
+              setFileError('');
+              if (!e.target.value) setFilename('');
+            }}
             rows={9}
             placeholder="프로젝트, 담당 역할, 사용 기술, 성과(수치)를 적을수록 질문이 구체적으로 나옵니다."
             required
           />
-          <span className="counter">
+          <span id="resume-count" className={overLimit ? 'small error-text' : 'small muted'}>
+            {overLimit && `${form.resume.length - MAX_RESUME}자를 줄여 주세요. `}
             {form.resume.length} / {MAX_RESUME}
           </span>
-        </label>
+        </div>
 
         <fieldset className="difficulty">
           <legend>면접 난이도</legend>

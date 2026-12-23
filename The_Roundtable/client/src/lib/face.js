@@ -37,6 +37,7 @@ export class FaceTracker {
     this.detector = detector;
     this.video = video;
     this.onChange = onChange;
+    this.missedFrames = 0;
     this.reset();
   }
 
@@ -74,12 +75,13 @@ export class FaceTracker {
     this.pause();
     this.timer = setInterval(() => {
       const present = this.#check();
-      if (present === undefined) return;
-      if (counting) {
+      // 순간적인 미검출에는 반응하지 않는다. 영상이 끊기면 판정을 해제한다.
+      this.missedFrames = present === false ? this.missedFrames + 1 : 0;
+      if (counting && present !== undefined) {
         this.frames += 1;
         if (present) this.withFace += 1;
       }
-      this.onChange?.(present);
+      this.onChange?.(present ?? null, this.missedFrames >= 4);
     }, 250);
   }
 

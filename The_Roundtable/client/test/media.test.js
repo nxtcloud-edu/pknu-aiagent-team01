@@ -36,6 +36,32 @@ test('장치 점검 중 음소거하면 음성 인식 테스트를 즉시 중단
   assert.equal((await result).ok, false);
 });
 
+test('연속 네 번 미검출에만 반응하고 얼굴 복귀나 카메라 중단 시 해제한다', (t) => {
+  const track = { enabled: true, readyState: 'live', muted: false };
+  const video = { readyState: 2, videoWidth: 640, srcObject: { getVideoTracks: () => [track] } };
+  let frame, state, detections = [];
+  t.mock.method(globalThis, 'setInterval', (fn) => { frame = fn; });
+  const tracker = new FaceTracker({ detectForVideo: () => ({ detections }) }, video,
+    (present, missing) => { state = [present, missing]; });
+  tracker.watch();
+  frame(); frame(); frame();
+  assert.deepEqual(state, [false, false]);
+  frame();
+  assert.deepEqual(state, [false, true]);
+  detections = [{}];
+  frame();
+  assert.deepEqual(state, [true, false]);
+  detections = [];
+  frame(); frame(); frame(); frame();
+  track.enabled = false;
+  frame();
+  assert.deepEqual(state, [null, false]);
+  track.enabled = true;
+  frame();
+  assert.deepEqual(state, [false, false]);
+  assert.equal(tracker.ratio(), null);
+});
+
 test('카메라를 끄거나 연결이 끊긴 구간을 얼굴 미검출로 집계하지 않는다', (t) => {
   const track = { enabled: true, readyState: 'live', muted: false };
   const video = { readyState: 2, videoWidth: 640, srcObject: { getVideoTracks: () => [track] } };
