@@ -47,7 +47,7 @@ export function useShareTarget(): ShareTarget | null {
 }
 
 export function buildInviteLink(origin: string, code: string): string {
-  const url = new URL(window.location.pathname, origin);
+  const url = new URL('/', origin);
   url.searchParams.set('room', code);
   return url.toString();
 }
