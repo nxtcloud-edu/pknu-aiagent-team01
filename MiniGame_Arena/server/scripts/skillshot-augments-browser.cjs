@@ -91,6 +91,8 @@ const delay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
       const me = states[0].players[0],
         offer = structuredClone(me.augmentOffer),
         owned = [...me.augments];
+      assert.equal(states[0].tick, round * 900);
+      assert(states[0].pickTicks > 0 && states[0].pickTicks <= 180);
       assert.equal(offer.options.length, 3);
       assert(offer.options.every((id) => !owned.includes(id)));
       if (round === 1) {
@@ -122,19 +124,27 @@ const delay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
               el.click();
             });
         } else {
-          if (round === 5) await pause(3000);
+          if (round === 5) await pause(1300);
           await a.keyboard.press(String(index + 1));
         }
         await until(() => states[0].players[0].augments.length === round);
         assert.equal(states[0].players[0].augments.at(-1), offer.options[index]);
       }
+      if (round === 2) {
+        await b.keyboard.press('1');
+        await until(() => states[1].players[1].augments.length === round);
+        await pause(500);
+        assert(states.every(s => s.tick === 1800 && s.pickTicks > 0));
+        assert.match(await a.locator('.ss-clock').innerText(), /재개/);
+      }
+      await until(() => !states[0].pickTicks);
       await until(() => states[1]?.players[1].augments.length === round, 9000);
       await a.getByRole('complementary', { name: '증강 선택' }).waitFor({ state: 'hidden' });
       assert.equal(new Set(states[0].players[0].augments).size, round);
       assert.equal(new Set(states[1].players[1].augments).size, round);
       console.log('PASS round', round, 'manual/timeout selection, no owned options, synced after reload');
     }
-    await until(() => states[0].tick >= 7200, 18000);
+    await until(() => states[0].tick >= 4560, 18000);
     assert.equal(received[0].length, 5);
     assert.equal(received[1].length, 5);
     for (const [slot, p] of pages.entries()) {
@@ -145,7 +155,7 @@ const delay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
     }
     assert(states[0].players.every((p) => p.hp === 10));
     assert.deepEqual(errors, []);
-    console.log('AUGMENT BROWSER TEST PASSED, full 120s, 5 choices per player, deadline + reconnect');
+    console.log('AUGMENT BROWSER TEST PASSED, 90s including pauses, 5 choices per player, deadline + reconnect');
   } finally {
     for (const timer of timers) clearTimeout(timer);
     await browser.close();

@@ -94,6 +94,13 @@ export class Scene {
       this.lastInput = undefined;
     }
     if (this.prediction && p.ack >= this.prediction.seq) this.prediction = undefined;
+    if (state.pickTicks && !this.state?.pickTicks) {
+      this.prediction = undefined;
+      this.casts.clear();
+      this.flightProgress.clear();
+      this.effects = this.effects.filter((e) => !e.predicted);
+      for (const effect of this.effects) effect.predictedTicks = undefined;
+    }
     if (!this.state) {
       this.local = { x: p.x, y: p.y };
       this.seq = p.ack;
@@ -126,7 +133,7 @@ export class Scene {
 
   command(action: Command) {
     const p = this.state?.players[this.slot];
-    if (!p || !this.state || !this.active) return;
+    if (!p || !this.state || this.state.pickTicks || !this.active) return;
     const tick = this.state.tick;
     if (action !== 'move' && p.stunnedUntil > tick) return;
     if (action === 'E' && this.prediction?.blink && performance.now() - this.prediction.sent < 1000) return;
@@ -218,7 +225,7 @@ export class Scene {
     const dt = clamp(now - this.lastFrame, 0, 60) / 1000;
     this.lastFrame = now;
     // 이웃 스냅샷 사이에서는 확정된 이동 속도만큼 보간한다. 패킷 정체 때는 60ms 뒤 정지.
-    const age = this.active && state.tick ? clamp(now - this.received, 0, 60) / 1000 : 0;
+    const age = this.active && !state.pickTicks && state.tick ? clamp(now - this.received, 0, 60) / 1000 : 0;
     // 최종 스냅샷 뒤에도 마지막 일격의 흔들림과 잔상은 자연스럽게 끝낸다.
     const ended = state.players.some((p) => p.hp === 0);
     const tick = state.tick + (ended ? clamp(now - this.received, 0, 800) / 1000 : age) * C.HZ;
@@ -246,7 +253,7 @@ export class Scene {
     drawField(c, this.field, now);
 
     const positions = state.players.map((p, i) => {
-      if (p.chargeUntil || p.stunnedUntil > state.tick || !this.active) {
+      if (state.pickTicks || p.chargeUntil || p.stunnedUntil > state.tick || !this.active) {
         if (i === this.slot) this.local = { x: p.x, y: p.y };
         return p;
       }
@@ -279,6 +286,7 @@ export class Scene {
     const cursor = this.target(this.view);
     if (
       cursor &&
+      !state.pickTicks &&
       this.active &&
       !state.players[this.slot].chargeUntil &&
       state.players[this.slot].stunnedUntil <= tick
@@ -329,7 +337,7 @@ export class Scene {
       c.save();
       c.translate(here.x, here.y);
       orientField(c, axis);
-      const walking = this.active && !p.chargeUntil && p.stunnedUntil <= tick && dist(here, p.goal) > 1;
+      const walking = this.active && !state.pickTicks && !p.chargeUntil && p.stunnedUntil <= tick && dist(here, p.goal) > 1;
       const screenFacing = axis ? (axis * Math.PI) / 2 - facing : facing;
       drawFighter(c, p, screenFacing, mine, walking, this.effects, now, tick);
       c.restore();
@@ -339,7 +347,7 @@ export class Scene {
     traceArena(c);
     c.clip();
     for (const m of state.missiles) {
-      const launch = m.turnedAt !== undefined ? undefined : this.effects.find(
+      const launch = state.pickTicks || m.turnedAt !== undefined ? undefined : this.effects.find(
         (e) => e.type === 'fire' && e.key === m.key && e.owner === m.owner && e.tick === m.born,
       );
       let drawTick = tick;

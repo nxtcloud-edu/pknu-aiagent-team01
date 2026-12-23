@@ -129,16 +129,17 @@ const choose = (g: SkillshotState, slot: number, id: AugmentId, round = g.player
 export function checkSkillshotAugments() {
   checkNewAugments();
   const g = fresh();
-  run(g, 1199);
+  run(g, 899);
   assert(g.players.every((p) => !p.augmentOffer && !p.augments.length));
   const expected = new Set(AUGMENT_IDS);
   let lastOptions: AugmentId[] = [];
   for (let round = 1; round <= 5; round++) {
-    run(g, round * 1200 - g.tick);
+    run(g, round * 900 - g.tick);
     const [a, b] = g.players,
       offer = a.augmentOffer!;
     assert.equal(offer.round, round);
-    assert.equal(offer.expiresAt, g.tick + 420);
+    assert.equal(g.tick, round * 900);
+    assert.equal(g.pickTicks, 180);
     assert.equal(offer.options.length, 3);
     assert.equal(new Set(offer.options).size, 3);
     assert(offer.options.every((id) => !a.augments.includes(id)));
@@ -159,7 +160,7 @@ export function checkSkillshotAugments() {
     choose(g, 0, id, round);
     assert.equal(a.augments.length, round);
     const auto = [...b.augmentOffer!.options];
-    run(g, 419);
+    run(g, 179);
     assert.equal(b.augments.length, round - 1);
     stepDuel(g, () => 0.37);
     assert.equal(b.augments.length, round);
@@ -176,16 +177,40 @@ export function checkSkillshotAugments() {
   assert.deepEqual(fieldSize(), { w: 313, h: 282 });
   assert.equal(bankSize().depth, 200);
 
+  const frozen = fresh();
+  frozen.tick = 899;
+  cast(frozen, 'Q');
+  cast(frozen, 'move', 1, bankPoint(1, 200, 120));
+  run(frozen, 1);
+  for (const p of frozen.players) choose(frozen, p.slot, p.augmentOffer!.options[0]);
+  const combat = () => ({
+    tick: frozen.tick,
+    missiles: frozen.missiles,
+    players: frozen.players.map(({ ack, ...p }) => p),
+  });
+  const before = structuredClone(combat());
+  cast(frozen, 'W');
+  cast(frozen, 'move', 1, bankPoint(1, 100, 50));
+  run(frozen, 179);
+  assert.equal(frozen.pickTicks, 1);
+  run(frozen, 1);
+  assert.equal(frozen.pickTicks, 0);
+  assert.deepEqual(combat(), before);
+  run(frozen, 1);
+  assert.equal(frozen.tick, 901);
+  assert.notEqual(frozen.missiles[0].x, before.missiles[0].x);
+  assert.notEqual(frozen.players[1].x, before.players[1].x);
+
   const deadline = fresh();
-  run(deadline, 1200);
+  run(deadline, 900);
   const late = deadline.players[0].augmentOffer!;
-  run(deadline, 419);
+  run(deadline, 179);
   choose(deadline, 0, late.options[2]);
   assert.equal(deadline.players[0].augments[0], late.options[2]);
   stepDuel(deadline, () => 0);
   assert.equal(deadline.players[0].augments.length, 1);
   const stale = fresh();
-  run(stale, 1620);
+  run(stale, 1080);
   const granted = stale.players[0].augments[0];
   choose(stale, 0, AUGMENT_IDS.find((id) => id !== granted)!, 1);
   assert.equal(stale.players[0].augments.length, 1);
@@ -293,7 +318,7 @@ export function checkSkillshotAugments() {
   assert(ink.players[1].inkUntil > ink.tick);
   stepDuel(ink, () => 0);
   assert.equal(ink.players[1].inkUntil, ink.tick);
-  run(ink, 420);
+  run(ink, 420 + 180);
   assert.equal(ink.players[1].inkUntil, 1380);
   assert(ink.players.every((p) => p.hp === 10));
 
@@ -310,6 +335,6 @@ export function checkSkillshotAugments() {
   const reset = fresh();
   assert(reset.players.every((p) => !p.augments.length && !p.augmentOffer && !p.stunnedUntil && !p.inkUntil));
   console.log(
-    `  ✔ 5회 선택·7초 자동 선택·중복/만료 거부, ${combos}개 증강 조합·양쪽 E ${blinkChecks}회, 기절·먹물·고정 맵`,
+    `  ✔ 5회 선택·3초 전투 정지·자동 선택·중복/만료 거부, ${combos}개 증강 조합·양쪽 E ${blinkChecks}회, 기절·먹물·고정 맵`,
   );
 }

@@ -93,12 +93,15 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
   const owned = me?.augments ?? [];
   const nextOffer = Math.floor(tick / (C.AUGMENT_INTERVAL * C.HZ)) + 1;
   const remaining = Math.max(0, Math.ceil(nextOffer * C.AUGMENT_INTERVAL - tick / C.HZ));
-  const offerSeconds = offer ? Math.max(0, Math.ceil((offer.expiresAt - tick) / C.HZ)) : 0;
+  const pickTicks = hud?.pickTicks ?? 0;
+  const paused = pickTicks > 0;
+  const offerSeconds = Math.ceil(pickTicks / C.HZ);
 
   useEffect(() => {
     const scene = new Scene(canvas.current!, slot, sendInput);
     engine.current = scene;
     let lastHud = -1,
+      previousPick = 0,
       raf = 0;
     const unsub = subscribe((state) => {
       if (!scene.receive(state)) return;
@@ -108,10 +111,15 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
       ) {
         setRRefundTick(state.tick);
       }
-      if (lastHud < 0 || state.tick - lastHud >= 3 || state.effects.length || state.tick === 0) {
+      if (state.pickTicks && !previousPick) {
+        scene.selected = null;
+        setSelected(null);
+      }
+      if (state.pickTicks || previousPick || lastHud < 0 || state.tick - lastHud >= 3 || state.effects.length || state.tick === 0) {
         setHud(state);
         lastHud = state.tick;
       }
+      previousPick = state.pickTicks;
     });
     const frame = () => {
       // 밀린 프레임의 예약 시각은 직전 클릭보다 빠를 수 있다. 입력과 같은 기준으로 시간을 읽는다.
@@ -176,11 +184,11 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
     >
       <div className="ss-status">
         <Life slot={0} hp={hud?.players[0].hp ?? C.HP} marked={(hud?.players[0].markedUntil ?? 0) > tick} />
-        <div className={'ss-clock font-display ' + (offer ? 'ss-warn' : '')}>
+        <div className={'ss-clock font-display ' + (paused ? 'ss-warn' : '')}>
           <svg aria-hidden viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" strokeWidth="2" fill="none">
             <path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" />
           </svg>
-          {owned.length >= C.AUGMENT_LIMIT ? '증강 5 / 5' : offer ? `자동 선택 ${offerSeconds}초` : `증강 ${remaining}초`}
+          {paused ? `${offer ? '선택' : '재개'} ${offerSeconds}초` : owned.length >= C.AUGMENT_LIMIT ? '증강 5 / 5' : `증강 ${remaining}초`}
         </div>
         <Life slot={1} hp={hud?.players[1].hp ?? C.HP} marked={(hud?.players[1].markedUntil ?? 0) > tick} />
       </div>
@@ -191,7 +199,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
           className="ss-canvas"
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
-            if (!playing || !e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
+            if (!playing || paused || !e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
             const scene = engine.current!;
             e.preventDefault();
             scene.sound.unlock();
@@ -234,7 +242,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
             </div>
             <div className="ss-augment-time">
               <div
-                style={{ width: Math.max(0, ((offer.expiresAt - tick) * 100) / (C.AUGMENT_PICK_TIME * C.HZ)) + '%' }}
+                style={{ width: Math.max(0, (pickTicks * 100) / (C.AUGMENT_PICK_TIME * C.HZ)) + '%' }}
               />
             </div>
           </aside>
@@ -261,7 +269,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
       <div className="ss-footer">
         <div className="ss-hint">
           <span style={{ color: slotColor(slot) }}>P{slot + 1}</span>
-          {selected ? '발사 지점을 선택하세요' : touch ? '탭 이동 · 스킬 선택 후 조준' : '클릭 이동 · 커서 방향 시전'}
+          {paused ? (offer ? '전투 정지 · 미선택 시 자동 선택' : '선택 완료 · 전투 재개 대기 중') : selected ? '발사 지점을 선택하세요' : touch ? '탭 이동 · 스킬 선택 후 조준' : '클릭 이동 · 커서 방향 시전'}
         </div>
         <div className="ss-skills">
           {SKILLS.map((key) => {
@@ -277,7 +285,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                 className="ss-skill"
                 aria-pressed={key === selected}
                 aria-label={rewind ? 'E 시간 역행' : key + ' ' + name}
-                disabled={!playing || (!rewind && cd > 0) || !!me?.chargeUntil || (me?.stunnedUntil ?? 0) > tick}
+                disabled={!playing || paused || (!rewind && cd > 0) || !!me?.chargeUntil || (me?.stunnedUntil ?? 0) > tick}
                 title={rewind ? 'E · 원래 위치로 즉시 복귀' : `${key} · ${name} (${baseCd}초) — ${tip}`}
                 style={{ color: rewind ? AUGMENT_INFO.rewind.color : color }}
                 onClick={() => {

@@ -45,7 +45,7 @@ export function checkSkillshot() {
   regen.players[0].hp = 4;
   regen.players[1].hp = 7;
   for (const tick of [899, 900, 1800, 2700, 3600, 7200, 10800]) {
-    run(regen, tick - regen.tick);
+    until(regen, () => regen.tick === tick, tick - regen.tick + C.AUGMENT_LIMIT * C.AUGMENT_PICK_TIME * C.HZ);
     const heals = Math.min(4, Math.floor(tick / (15 * C.HZ)));
     assert.deepEqual(
       regen.players.map((p) => p.hp),
@@ -142,7 +142,7 @@ export function checkSkillshot() {
       assert.equal(caster.ready.Q, Math.max(fight.tick, readyQ - 60));
       assert.deepEqual(target.ready, { Q: 0, W: 0, E: 0, R: 0 });
     }
-    run(fight, caster.ready.R - fight.tick - 1);
+    until(fight, () => fight.tick === caster.ready.R - 1, 25 * C.HZ);
     use(fight, 'R', slot);
     assert.equal(caster.chargeUntil, 0);
     stepDuel(fight);

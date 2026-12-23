@@ -48,7 +48,7 @@ node server/scripts/skillshot-browser.cjs
 node server/scripts/skillshot-augments-browser.cjs
 ```
 
-증강 브라우저 테스트는 120초 동안 5회 선택과 자동 획득, 재접속을 검증한다. 첫 선택에서 가로·세로 화면의 하단 카드가 맵이나 조작부와 겹치지 않는지 확인한다. 설치된 Chrome을 사용하려면 이 테스트에 `ARENA_BROWSER_CHANNEL=chrome`을 지정한다.
+증강 브라우저 테스트는 전투 75초와 선택 정지 15초 동안 5회 선택과 자동 획득, 재접속을 검증한다. 첫 선택에서 가로·세로 화면의 하단 카드가 맵이나 조작부와 겹치지 않는지 확인한다. 설치된 Chrome을 사용하려면 이 테스트에 `ARENA_BROWSER_CHANNEL=chrome`을 지정한다.
 
 기본 브라우저 테스트는 양쪽 진영 끝까지의 이동, 실제 120초 경기, 최종 진영에서 가로·세로 화면 변경 후 보이는 상대 캐릭터에 Q/W/R 적중을 확인한다. `ARENA_TEST_DELAY_MS=150`이면 송신과 수신 각각에 150~170ms 지연을 적용한다. [Playwright WebSocket 중계](https://playwright.dev/docs/api/class-websocketroute)를 통해 실행 중인 서버와 통신한다.
 
