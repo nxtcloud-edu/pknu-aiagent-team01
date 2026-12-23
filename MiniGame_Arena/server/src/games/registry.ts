@@ -1,6 +1,7 @@
 import type { GameId } from '@arena/shared';
 import { createAirHockeySession } from './airhockey/AirHockeySession';
 import { createFencingSession } from './fencing/FencingSession';
+import { createSkillshotSession } from './skillshot/SkillshotSession';
 import { createSpinTopSession } from './spintop/SpinTopSession';
 import type { GameContext, GameFactory, GameSession } from './types';
 
@@ -9,6 +10,7 @@ const factories: { [K in GameId]: GameFactory<K> } = {
   spintop: createSpinTopSession,
   airhockey: createAirHockeySession,
   fencing: createFencingSession,
+  skillshot: createSkillshotSession,
   // fortress: createFortressSession,
 };
 

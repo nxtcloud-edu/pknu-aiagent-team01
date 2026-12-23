@@ -20,6 +20,7 @@ import {
 } from '@arena/shared';
 import { startServer } from '../src/app';
 import { checkFencing } from './fencing';
+import { checkSkillshot } from './skillshot';
 import { applyInput, createWorld, snapshot, stepWorld, type World } from '../src/games/airhockey/physics';
 
 type Bot = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -423,6 +424,59 @@ try {
   f1.disconnect();
   f2.disconnect();
   ok('펜싱 방 생성·참가, 돌진 5점 승리, 재경기');
+  console.log('[Skillshot]');
+  checkSkillshot();
+  ok('진영 제한, 회피, 표식, 쿨타임, 충전, 축소, 승패');
+  const s1 = await connect();
+  const s2 = await connect();
+  const arena = await s1.emitWithAck('room:create', { nickname: '하늘', gameId: 'skillshot', clientId: newClientId() });
+  assert(arena.ok, 'Skillshot 방 생성 실패');
+  const guest = await s2.emitWithAck('room:join', { nickname: '분홍', code: arena.data.room.code, clientId: newClientId() });
+  assert(guest.ok, 'Skillshot 방 참가 실패');
+  let seq = 0;
+  let hp = 10;
+  let startHp = 0;
+  let qStarts = 0;
+  let rReady = 0;
+  s1.on('game:state', packet => {
+    if (packet.gameId !== 'skillshot') return;
+    const { tick, players } = packet.state;
+    const [me, target] = players;
+    if (packet.round === 2) {
+      startHp = target.hp;
+      return;
+    }
+    hp = target.hp;
+    for (const e of packet.state.effects) {
+      if (e.owner !== me.slot || e.key !== 'Q') continue;
+      if (e.type === 'fire') {
+        const q = packet.state.missiles.find(m => m.key === 'Q' && m.owner === me.slot && m.born === e.tick);
+        assert(q && q.x === me.x && q.y === me.y, 'Q 발사 위치 누락');
+        qStarts++;
+      } else if (e.type === 'hit') {
+        assert(me.ready.R === rReady - 60, 'Q 적중 후 R 쿨타임 1초 감소 누락');
+      }
+    }
+    rReady = me.ready.R;
+    if (!tick || !hp || me.ack < seq || me.chargeUntil) return;
+    const action = !seq ? 'W' : seq === 1 ? 'R' : 'Q';
+    if (tick < me.ready[action]) return;
+    s1.emit('game:input', { gameId: 'skillshot', input: { action, x: target.x, y: target.y, seq: ++seq } });
+  });
+  const victory = waitForRoom(s1, r => r.status === 'finished', 20000);
+  s1.emit('room:ready', true);
+  s2.emit('room:ready', true);
+  const ko = await victory;
+  assert(qStarts === 5, 'Skillshot Q 발사 횟수 불일치');
+  assert(ko.lastResult?.winnerId === arena.data.playerId && ko.lastResult.reason === 'knockout' && hp === 0, 'Skillshot KO 판정 실패');
+  const restart = waitForRoom(s1, r => r.status === 'playing' && r.round === 2);
+  s1.emit('room:ready', true);
+  s2.emit('room:ready', true);
+  const next = await restart;
+  assert(startHp === 10 && next.players[0].wins === 1 && !next.lastResult, 'Skillshot 재경기 초기화 실패');
+  s1.disconnect();
+  s2.disconnect();
+  ok('방 생성·참가, W → R → Q 연계 승리, 재경기');
   console.log('\nSMOKE TEST PASSED');
   process.exit(0);
 } catch (err) {

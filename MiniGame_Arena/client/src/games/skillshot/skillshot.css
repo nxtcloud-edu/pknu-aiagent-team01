@@ -1,0 +1,85 @@
+.ss-game {
+  --gem: clamp(48px, 7.5dvh, 68px);
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  justify-items: center;
+  height: 100%;
+  color: #e9eeff;
+  background: radial-gradient(ellipse at center,#24325960,transparent 70%);
+}
+.ss-status, .ss-footer {
+  display: flex;
+  align-items: center;
+  width: min(94%, 1040px);
+}
+.ss-status { gap: clamp(8px,2vw,24px); padding: 12px 0 2px; }
+.ss-life { flex: 1; display: flex; gap: 10px; align-items: center; }
+.ss-life strong { font: 22px var(--font-display); font-variant-numeric: tabular-nums; }
+.ss-life small { color: #b4beda; font: bold 12px var(--font-sans); }
+.ss-track { flex: 1; padding: 3px; border-radius: 12px; border: 1px solid #ffffff29; background: #020616; }
+.ss-track div {
+  height: 12px; background: currentColor;
+  border-radius: 10px; box-shadow: inset 0 2px 0 #ffffff56, inset 0 -3px 0 #0002,0 0 12px currentColor;
+  transition: width .15s ease-out;
+}
+.ss-mark { color: #ffdf67; text-shadow: 0 0 10px orange; }
+.ss-clock {
+  display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 106px;
+  border: 1px solid #ffffff26; border-radius: 18px; background: #0b1131; color: #d5dbf5; font-size: 15px; padding: 5px;
+}
+.ss-warn { color: #ffcf62; border-color: #ffa23094; }
+.ss-canvas { display: block; touch-action: none; cursor: crosshair; width: 100%; height: 100%; min-height: 0; }
+.ss-footer { position: relative; justify-content: center; padding: 5px 0 max(12px,env(safe-area-inset-bottom)); }
+.ss-hint { position: absolute; left: 0; display: flex; gap: 8px; align-items: center; color: #bbc4e1; font-size: 13px; }
+.ss-hint span { font-family: var(--font-display); font-size: 17px; }
+.ss-skills { display: flex; gap: clamp(16px,2vw,28px); }
+.ss-skill { position: relative; width: var(--gem); cursor: pointer; touch-action: manipulation; }
+.ss-skill:disabled { cursor: default; }
+.ss-gem {
+  position: relative; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden;
+  border: 1.5px solid currentColor; border-radius: 24%;
+  background: radial-gradient(ellipse at 30% 10%,color-mix(in srgb,currentColor 34%,#101638),#080e27 90%);
+  box-shadow: inset 0 3px 1px #ffffff28, inset 0 -4px 0 #02051c88, 0 0 16px color-mix(in srgb,currentColor 17%,transparent);
+}
+.ss-gem svg { width: 72%; filter: drop-shadow(0 0 4px currentColor); }
+.ss-skill:enabled:hover .ss-gem, .ss-skill[aria-pressed=true] .ss-gem { outline: 2px solid #fff; outline-offset: 3px; }
+.ss-skill[aria-pressed=true] .ss-gem { box-shadow: 0 0 20px currentColor; }
+.ss-skill:disabled .ss-gem { border-color: #7682a6; box-shadow: none; }
+.ss-skill kbd {
+  position: absolute; top: calc(var(--gem) - 21px); left: -6px; display: grid; place-items: center;
+  width: 25px; height: 24px; border-radius: 7px; background: #151f48; color: white; font-size: 15px;
+  border: 1px solid #909dc6; box-shadow: 0 2px 0 #020721;
+}
+.ss-name { display: block; font-size: 12px; font-weight: bold; white-space: nowrap; color: #cbd4f2; margin-top: 6px; }
+.ss-cd { position: absolute; inset: 0; color: white; display: grid; place-content: center; font-weight: 900; font-size: min(20px, calc(var(--gem) * .36)); font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px black; line-height: 1.1; }
+.ss-cd small { font-size: 11px; color: #ffdf67; }
+.ss-refund {
+  position: absolute; inset: auto 0 calc(100% + 2px); pointer-events: none;
+  color: #77ffbc; font-size: 14px; font-weight: 900; text-shadow: 0 1px 4px #000;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ss-refund { animation: ss-refund .45s ease-out forwards; }
+  @keyframes ss-refund { to { transform: translateY(-12px); opacity: 0; } }
+}
+.ss-sound { position: absolute; right: 0; padding: 10px; border-radius: 50%; border: 1px solid #ffffff33; cursor: pointer; }
+.ss-sound[aria-pressed=false] { color: #929ab9; }
+@media (max-width: 875px) {
+  .ss-hint { display: none; }
+  .ss-life small { display: none; }
+  .ss-life { gap: 5px; }
+  .ss-track div { height: 8px; }
+  .ss-clock { min-width: 80px; font-size: 12px; }
+  .ss-status { padding-top: 6px; }
+}
+@media (max-width: 520px) {
+  .ss-game { --gem: clamp(42px,14vw,58px); }
+  .ss-footer { padding-right: 38px; }
+  .ss-sound { padding: 7px; }
+}
+@media (max-height: 550px) {
+  .ss-game { --gem: 42px; }
+  .ss-name { display:none; }
+  .ss-status { padding-block: 0; }
+  .ss-footer { padding-block: 2px 6px; }
+  .ss-skill kbd { width:18px; height:18px; top:28px; font-size:12px; }
+}

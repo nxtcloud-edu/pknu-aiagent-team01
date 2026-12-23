@@ -36,7 +36,7 @@ export type RoomStatus = 'waiting' | 'countdown' | 'playing' | 'finished';
  * 게임이 끝난 이유. 새 게임은 필요한 사유를 여기에 추가한다.
  * ringout: 팽이 링아웃 / goal: 에어하키 목표 점수 도달 / goldengoal: 에어하키 연장전 골든골
  */
-export type ResultReason = 'ringout' | 'timeout' | 'forfeit' | 'goal' | 'goldengoal' | 'touch' | 'goldenpoint';
+export type ResultReason = 'ringout' | 'timeout' | 'forfeit' | 'goal' | 'goldengoal' | 'touch' | 'goldenpoint' | 'knockout';
 
 export interface GameResult {
   round: number;

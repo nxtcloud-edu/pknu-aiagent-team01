@@ -3,7 +3,7 @@
 친구와 실시간으로 1:1 대결하는 웹 미니게임 플랫폼입니다.
 회원가입 없이 닉네임만 정하고, 방 코드(또는 초대 링크)를 공유해 바로 대전합니다.
 
-> 현재 구현된 게임: **팽이 대전**, **에어하키**, **펜싱 대전**
+> 현재 구현된 게임: **팽이 대전**, **에어하키**, **펜싱 대전**, **Skillshot**
 > 포트리스는 다음 단계에서 개발 예정이며, 로비에는 '준비 중' 카드로만 표시됩니다.
 
 ## 주요 기능
@@ -65,6 +65,22 @@
 - 기술 사용 0.5초 후부터 초당 25씩 회복합니다. 돌진이 빗나가면 0.65초 동안 움직일 수 없습니다.
 - 5점 선승이며 90초가 지나면 점수로 판정합니다. 동점이면 다음 한 점이 승부를 결정합니다.
 - 동시 타격은 양쪽에 1점씩 줍니다. 한쪽이라도 4점이거나 연장전이면 동시 타격은 무효입니다.
+
+### Skillshot
+
+대각선 강을 사이에 둔 건틀릿 대전입니다. 하늘색 P1과 분홍색 P2의 체력은 각각 10입니다. 노란 삼각형이 내 캐릭터를 가리킵니다.
+
+| 조작 | 효과 | 쿨타임 |
+| --- | --- | --- |
+| 좌클릭 또는 우클릭 | 클릭한 지점까지 이동합니다. 이동 중에도 새 목적지로 방향을 바꿀 수 있습니다. | — |
+| Q 에너지탄 | 피해 1. 맞히면 Q와 R을 포함한 모든 스킬의 남은 쿨타임이 1초 줄어듭니다. | 1.5초 |
+| W 표식 구체 | 4초 동안 표식을 남깁니다. 다음 Q 또는 R 적중 시 표식이 터지며 추가 피해 2를 줍니다. | 6초 |
+| E 순간이동 | 조준한 방향으로 175만큼 순간이동합니다. 강둑이나 외곽에 닿으면 멈춥니다. | 8초 |
+| R 파동포 | 0.8초간 제자리에서 방향을 고정하고 충전한 뒤 넓은 직선 파동으로 피해 3을 줍니다. | 20초 |
+
+- 마우스를 조준하고 키를 누르면 즉시 해당 방향으로 시전됩니다. 터치 화면에서는 탭으로 이동하고 스킬 버튼을 누른 뒤 발사할 지점을 탭합니다.
+- 강은 투사체만 통과합니다. 경기 시작 60초 후부터 1분간 양쪽 외곽이 대칭으로 좁아집니다. 최종 진영에서도 승부가 날 때까지 진행합니다.
+- 상대 체력을 먼저 0으로 만들면 승리합니다. 양쪽의 마지막 공격이 정확히 동시에 적중하면 무승부입니다.
 
 ## 요구 사항
 
@@ -158,7 +174,8 @@ MiniGame-Arena/
 │        ├─ index.ts        # GameStateMap / GameInputMap (타입 레벨 게임 등록부)
 │        ├─ spintop.ts      # 팽이 대전 상태·입력 타입과 물리 상수
 │        ├─ airhockey.ts    # 에어하키 상태·입력 타입과 물리 상수
-│        └─ fencing.ts      # 펜싱 상태·입력 타입과 기술별 시간 및 비용
+│        ├─ fencing.ts      # 펜싱 상태·입력 타입과 기술별 시간 및 비용
+│        └─ skillshot.ts    # 건틀릿 기술과 강·외곽 경계, 이동 계산
 ├─ server/                  # Node.js + Socket.IO (@arena/server)
 │  ├─ src/
 │  │  ├─ realtime/          # 실시간 통신 계층 (Socket.IO ↔ RoomManager)
@@ -168,7 +185,8 @@ MiniGame-Arena/
 │  │     ├─ registry.ts     # 서버 게임 등록부
 │  │     ├─ spintop/        # 팽이 대전 물리·판정
 │  │     ├─ airhockey/      # 에어하키 물리·골·판정
-│  │     └─ fencing/        # 펜싱 동시 타격·패링·스태미나·득점 판정
+│  │     ├─ fencing/        # 펜싱 동시 타격·패링·스태미나·득점 판정
+│  │     └─ skillshot/      # 투사체 충돌, 표식, 쿨타임, 체력과 승패
 │  └─ scripts/smoke.ts      # 스모크 테스트
 └─ client/                  # React + Vite + Tailwind CSS (@arena/client)
    └─ src/
@@ -179,7 +197,8 @@ MiniGame-Arena/
       │  ├─ registry.ts     # 클라이언트 게임 등록부
       │  ├─ spintop/        # 팽이 대전 Canvas 렌더러·키 입력·스냅샷 보간
       │  ├─ airhockey/      # 에어하키 Canvas 렌더러·포인터 입력·화면 배치·스냅샷 보간
-      │  └─ fencing/        # 펜싱 SVG 경기장·선수·PC 및 모바일 조작
+      │  ├─ fencing/        # 펜싱 SVG 경기장·선수·PC 및 모바일 조작
+      │  └─ skillshot/      # 강과 진영, 캐릭터·스킬 연출, 조준과 이동 예측
       └─ ui/                # 공통 디자인 컴포넌트 (Button, Panel, KeyCap …)
 ```
 
@@ -217,6 +236,7 @@ Canvas 또는 SVG 렌더 ◀──── game:state ─────  상태 스�
 | 실시간 통신 | `client/src/net`, `server/src/realtime` | 구현 완료 |
 | 팽이 대전 | `shared/src/games/spintop.ts`, `server/src/games/spintop`, `client/src/games/spintop` | 구현 완료 |
 | 에어하키 | `shared/src/games/airhockey.ts`, `server/src/games/airhockey`, `client/src/games/airhockey` | 구현 완료 |
+| Skillshot | `shared/src/games/skillshot.ts`, `server/src/games/skillshot`, `client/src/games/skillshot` | 구현 완료 |
 | 포트리스 | `shared/src/games/fortress.ts`, `server/src/games/fortress`, `client/src/games/fortress` | 개발 예정 |
 
 - 게임 모듈끼리는 서로 import 하지 않습니다. 함께 쓸 코드는 `shared` 나 `client/src/ui` 로 옮깁니다.

@@ -1,0 +1,37 @@
+import { SKILLSHOT as C } from '@arena/shared';
+import type { ClientGameModule } from '../types';
+import { Gauntlet } from './icons';
+import { SkillshotView } from './SkillshotView';
+
+export const skillshotModule: ClientGameModule<'skillshot'> = {
+  id: 'skillshot',
+  meta: {
+    title: 'Skillshot',
+    tagline: '강 너머의 라이벌과 건틀릿 결투! 표식을 터뜨리고 순간이동으로 반격을 피해 보세요.',
+    tags: ['실시간', '1 vs 1', '스킬 대전'],
+    accent: '#64f5cd',
+    iconMotion: 'animate-float',
+    controls: [
+      { keys: ['클릭'], label: '이동' },
+      { keys: ['Q', 'W', 'E', 'R'], label: '커서 방향 발동' },
+    ],
+    rules: [
+      '상대 체력 10을 먼저 깎으면 승리! 강은 건널 수 없고 60초부터 양쪽 외곽이 좁아져요.',
+      `Q 에너지탄 · ${C.CD.Q}초 — 피해 1, 적중 시 Q 포함 모든 쿨타임 ${C.REFUND}초 감소`,
+      'W 표식 구체 · 6초 — 4초 안에 Q 또는 R을 맞히면 추가 피해 2',
+      'E 순간이동 · 8초 — 커서 방향으로 짧게 이동',
+      'R 파동포 · 20초 — 0.8초간 멈춰 충전한 뒤 넓은 파동으로 피해 3',
+      '터치 화면에서는 탭으로 이동하고, 스킬을 선택한 뒤 발사할 곳을 탭하세요.',
+    ],
+    Icon: Gauntlet,
+  },
+  View: SkillshotView,
+  describeResult: (result, outcome) =>
+    result.reason === 'forfeit'
+      ? '상대가 나가서 부전승!'
+      : outcome === 'draw'
+        ? '동시에 마지막 일격을 맞혔어요!'
+        : outcome === 'win'
+          ? '마지막 일격으로 상대 건틀릿을 정지시켰어요!'
+          : '상대가 먼저 결정타를 맞혔어요.',
+};

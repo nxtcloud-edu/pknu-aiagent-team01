@@ -33,8 +33,8 @@ export function RoomScreen({ room, myId, connected, onReady, onLeave }: Props) {
   const sendInput = useCallback(
     (input: GameInputMap[GameId]) => {
       const payload = { gameId, input } as GameInputPayload;
-      // 펜싱 단발 기술은 다음 프레임에 재전송되지 않는다.
-      if (gameId === 'fencing' && 'action' in input && socket.connected) socket.emit('game:input', payload);
+      // 클릭 목적지와 단발 기술은 다음 프레임에 재전송되지 않는다.
+      if ((gameId === 'skillshot' || (gameId === 'fencing' && 'action' in input)) && socket.connected) socket.emit('game:input', payload);
       else socket.volatile.emit('game:input', payload);
     },
     [gameId],
