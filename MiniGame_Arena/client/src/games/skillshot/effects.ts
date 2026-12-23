@@ -1,4 +1,4 @@
-import { SKILLSHOT as C, type Missile, type ShotEffect, type ShotFighter } from '@arena/shared';
+import { SKILLSHOT as C, projectileScale, type Missile, type ShotEffect, type ShotFighter } from '@arena/shared';
 import { slotColor } from '../../ui/theme';
 import { circle, glow, orientField, poly, ring, tau, type Pen } from './field';
 
@@ -9,7 +9,7 @@ export function charge(c: Pen, p: ShotFighter, tick: number) {
   c.save();
   c.translate(p.x, p.y);
   c.rotate(p.angle);
-  const width = C.SHOTS.R.radius;
+  const width = C.SHOTS.R.radius * projectileScale(p);
   c.fillStyle = color + '27';
   c.fillRect(0, -width, 1400, width * 2);
   c.fillStyle = color;
@@ -34,10 +34,12 @@ export function charge(c: Pen, p: ShotFighter, tick: number) {
 export function missile(c: Pen, m: Missile, tick: number) {
   const color = slotColor(m.owner);
   const trail = m.key === 'R' ? 220 : m.key === 'Q' ? C.RIVER : 106;
-  const length = Math.min(((tick - m.born) * C.SHOTS[m.key].speed) / C.HZ, trail);
+  const scale = m.scale ?? 1;
+  const length = Math.min(((tick - m.born) * C.SHOTS[m.key].speed) / C.HZ, trail) / scale;
   c.save();
   c.translate(m.x, m.y);
   c.rotate(m.angle);
+  c.scale(scale, scale);
   const tail = c.createLinearGradient(-length, 0, 0, 0);
   tail.addColorStop(0, color + '00');
   tail.addColorStop(1, color + 'e6');

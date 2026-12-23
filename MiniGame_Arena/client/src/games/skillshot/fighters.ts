@@ -149,6 +149,16 @@ export function drawFighter(
     const y = -54 + Math.sin(now * 0.005) * 2;
     poly(c, [-8, y - 5, 8, y - 5, 0, y + 3], '#ffdf56', ink, 2);
   }
+  if (p.stunnedUntil > tick) {
+    c.save();
+    c.translate(0, -44);
+    c.rotate(now * 0.008);
+    for (let i = 0; i < 3; i++) {
+      c.rotate(tau / 3);
+      poly(c, [19, -4, 22, 0, 19, 4, 16, 0], '#ffe879', ink, 1.5);
+    }
+    c.restore();
+  }
   if (p.markedUntil > tick) {
     c.save();
     c.rotate(now * 0.004);

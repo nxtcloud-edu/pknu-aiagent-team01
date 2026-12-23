@@ -25,8 +25,8 @@ const fresh = () =>
     { id: 'b', slot: 1 },
   ]);
 const near = (a: ShotPoint, b: ShotPoint, label: string) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 1e-7, label);
-const valid = (p: ShotPoint, slot: PlayerSlot, tick: number) => {
-  return insideBank(slot, p, tick);
+const valid = (p: ShotPoint, slot: PlayerSlot) => {
+  return insideBank(slot, p);
 };
 
 export function checkSkillshotRegression() {
@@ -35,44 +35,44 @@ export function checkSkillshotRegression() {
     shots = 0,
     blinks = 0,
     cameras = 0;
-  const phases = [0, 3599, 3600, 4500, 5400, 6300, 7199, 7200, 36000];
+  const phases = [0];
   for (const tick of phases) {
-    const { w, h } = fieldSize(tick);
+    const { w, h } = fieldSize();
     // 중심점이 육지에 있는 모든 격자는 추가 보정 없이 그대로 도달할 수 있어야 한다.
     for (let x = -w; x <= w; x += 10)
       for (let y = -h; y <= h; y += 10) {
         const point = { x, y };
         const slot = riverDistance(point) < 0 ? 0 : 1;
-        const size = bankSize(tick),
+        const size = bankSize(),
           r = Math.abs(riverDistance(point)),
           t = Math.abs(riverAlong(point));
         if (r < BANK || r > size.far || t > size.inner - size.slope * (r - BANK)) continue;
-        near(onBank(slot, point, tick), point, `이동 불가 ${tick} / ${slot} / ${x},${y}`);
+        near(onBank(slot, point), point, `이동 불가 ${tick} / ${slot} / ${x},${y}`);
         for (let direction = 0; direction < 16; direction++) {
           const angle = -Math.PI + (direction * Math.PI) / 8;
-          const to = blinkEnd(slot, point, angle, tick);
-          assert.ok(valid(to, slot, tick), '순간이동 진영 이탈');
+          const to = blinkEnd(slot, point, angle);
+          assert.ok(valid(to, slot), '순간이동 진영 이탈');
           const length = Math.hypot(to.x - x, to.y - y);
           assert.ok(length <= C.BLINK + 1e-7, '순간이동 거리 초과');
           assert.ok(Math.abs((to.x - x) * Math.sin(angle) - (to.y - y) * Math.cos(angle)) < 1e-7, '순간이동 방향 변경');
           if (length < C.BLINK - 1e-6) {
             const past = { x: to.x + Math.cos(angle) * 0.001, y: to.y + Math.sin(angle) * 0.001 };
-            assert.ok(!insideBank(slot, past, tick), '육지 내부에서 순간이동이 막힘');
+            assert.ok(!insideBank(slot, past), '육지 내부에서 순간이동이 막힘');
           }
           blinks++;
         }
         land++;
       }
-    const polygon = bankPolygon(0, tick);
+    const polygon = bankPolygon(0);
     for (const slot of [0, 1] as const)
-      for (const t of [-bankSize(tick).inner, 0, bankSize(tick).inner]) {
+      for (const t of [-bankSize().inner, 0, bankSize().inner]) {
         const start = bankPoint(slot, BANK, t),
           target = bankPoint(slot ? 0 : 1, BANK, t);
-        const end = blinkEnd(slot, start, Math.atan2(target.y - start.y, target.x - start.x), tick);
+        const end = blinkEnd(slot, start, Math.atan2(target.y - start.y, target.x - start.x));
         near(start, end, '강을 향한 E가 자기 강둑에서 멈추지 않음');
         for (const offset of [-1e-9, 1e-9, Math.PI - 1e-9, Math.PI + 1e-9]) {
           const angle = Math.atan2(0.8, 0.6) + offset;
-          assert(insideBank(slot, blinkEnd(slot, start, angle, tick), tick), '강과 거의 평행한 E가 경계를 넘음');
+          assert(insideBank(slot, blinkEnd(slot, start, angle)), '강과 거의 평행한 E가 경계를 넘음');
         }
       }
     const edge = [
@@ -89,7 +89,7 @@ export function checkSkillshotRegression() {
             const origin = slot ? { x: -from.x, y: -from.y } : from;
             const destination = slot ? to : { x: -to.x, y: -to.y };
             for (const p of game.players) {
-              Object.assign(p, onBank(p.slot, p.slot === slot ? origin : destination, tick));
+              Object.assign(p, onBank(p.slot, p.slot === slot ? origin : destination));
               p.goal = { x: p.x, y: p.y };
             }
             const caster = game.players[slot],
@@ -116,7 +116,7 @@ export function checkSkillshotRegression() {
             { x: 0, y: 0 },
             { x: 8, y: -6 },
           ]) {
-            const view = shotViewport(w, h, slot, tick, offset);
+            const view = shotViewport(w, h, slot, offset);
             near(screenToWorld(view, worldToScreen(view, point)), point, '조준 좌표 변환 불일치');
             cameras++;
           }

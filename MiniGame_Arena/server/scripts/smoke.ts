@@ -22,6 +22,7 @@ import { startServer } from '../src/app';
 import { checkFencing } from './fencing';
 import { checkSkillshot } from './skillshot';
 import { checkSkillshotRegression } from './skillshot-regression';
+import { checkSkillshotAugments } from './skillshot-augments';
 import { applyInput, createWorld, snapshot, stepWorld, type World } from '../src/games/airhockey/physics';
 
 type Bot = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -428,7 +429,8 @@ try {
   console.log('[Skillshot]');
   checkSkillshot();
   checkSkillshotRegression();
-  ok('진영 제한, 회피, 표식, 쿨타임, 충전, 축소, 승패');
+  checkSkillshotAugments();
+  ok('진영 제한, 회피, 표식, 쿨타임, 증강, 고정 경기장, 승패');
   const s1 = await connect();
   const s2 = await connect();
   const arena = await s1.emitWithAck('room:create', { nickname: '하늘', gameId: 'skillshot', clientId: newClientId() });

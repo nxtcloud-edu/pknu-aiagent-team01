@@ -1,7 +1,6 @@
 import {
   SKILLSHOT as C,
   RIVER_NORMAL,
-  fieldSize,
   bankPoint,
   bankPolygon,
   bankSize,
@@ -25,14 +24,14 @@ function alignRiver(c: Pen) {
   c.transform(x, y, -y, x, 0, 0);
 }
 
-function path(c: Pen, points: ShotPoint[]) {
+function path(c: Pen, points: readonly ShotPoint[]) {
   c.moveTo(points[0].x, points[0].y);
   for (let i = 1; i < points.length; i++) c.lineTo(points[i].x, points[i].y);
   c.closePath();
 }
 
-export function traceArena(c: Pen, tick: number) {
-  path(c, arenaPolygon(tick));
+export function traceArena(c: Pen) {
+  path(c, arenaPolygon());
 }
 
 export const tau = Math.PI * 2;
@@ -146,7 +145,7 @@ export function paintField() {
   let seed = 135;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   c.beginPath();
-  traceArena(c, 0);
+  traceArena(c);
   c.fillStyle = '#15243e';
   c.fill();
   c.strokeStyle = '#030819';
@@ -175,7 +174,7 @@ export function paintField() {
   for (const slot of [0, 1] as const) {
     c.save();
     c.beginPath();
-    path(c, bankPolygon(slot, 0));
+    path(c, bankPolygon(slot));
     c.clip();
     const center = bankPoint(slot, BANK + C.BANK_DEPTH * 0.55, 0);
     c.translate(center.x, center.y);
@@ -185,7 +184,7 @@ export function paintField() {
   }
   c.save();
   alignRiver(c);
-  const { inner } = bankSize(0);
+  const { inner } = bankSize();
   const water = c.createLinearGradient(-BANK, 0, BANK, 0);
   for (const [i, hex] of ['#177b93', '#125b7e', '#123b66', '#102954', '#112f5b', '#126180', '#1a8295'].entries()) {
     water.addColorStop(i / 6, hex);
@@ -220,7 +219,7 @@ export function paintField() {
   c.restore();
 
   for (const slot of [0, 1] as const) {
-    const vertices = bankPolygon(slot, 0),
+    const vertices = bankPolygon(slot),
       color = slotColor(slot);
     c.save();
     c.lineJoin = 'round';
@@ -243,14 +242,14 @@ export function paintField() {
   return image;
 }
 
-export function drawField(c: Pen, field: HTMLCanvasElement, tick: number, now: number) {
+export function drawField(c: Pen, field: HTMLCanvasElement, now: number) {
   c.drawImage(field, -WIDTH / 2, -HEIGHT / 2, WIDTH, HEIGHT);
   c.save();
   c.beginPath();
-  traceArena(c, tick);
+  traceArena(c);
   c.clip();
   alignRiver(c);
-  const { inner } = bankSize(tick);
+  const { inner } = bankSize();
   c.lineCap = 'round';
   for (let i = 1; i <= 38; i++) {
     const y = ((i * 791 + now * ((i % 4) + 2) * 0.016) % (inner * 2)) - inner;
@@ -263,18 +262,4 @@ export function drawField(c: Pen, field: HTMLCanvasElement, tick: number, now: n
     c.stroke();
   }
   c.restore();
-  if (fieldSize(tick).w >= W) return;
-  c.beginPath();
-  traceArena(c, 0);
-  traceArena(c, tick);
-  c.fillStyle = '#06081ac9';
-  c.fill('evenodd');
-  c.beginPath();
-  traceArena(c, tick);
-  c.shadowColor = '#ff8648';
-  c.shadowBlur = 12;
-  c.strokeStyle = '#ffb85c';
-  c.lineWidth = 2.5;
-  c.stroke();
-  c.shadowBlur = 0;
 }

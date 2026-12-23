@@ -124,7 +124,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     console.log('PASS 오프라인 복귀 시 대기방 합치기, 양쪽 화면·URL·좌석 동기화');
     await Promise.all([a, b].map((p) => button(p, '준비 완료!').click()));
     await Promise.all([a, b].map((p) => p.locator('canvas').waitFor()));
-    await Promise.all([a, b].map((p) => p.getByText('축소 60초', { exact: true }).waitFor()));
+    await Promise.all([a, b].map((p) => p.getByText('증강 20초', { exact: true }).waitFor()));
     console.log('PASS 이동한 새 방은 이전 방의 게임 상태를 재사용하지 않음');
     const c = await open('바로입장C');
     await card(c).getByRole('button', { name: '바로 입장', exact: true }).click();

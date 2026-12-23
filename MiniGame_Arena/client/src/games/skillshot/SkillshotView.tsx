@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { SKILLS, SKILLSHOT as C, type PlayerSlot, type ShotKey, type SkillshotState } from '@arena/shared';
+import {
+  SKILLS,
+  AUGMENT_INFO,
+  SKILLSHOT as C,
+  skillCooldown,
+  type AugmentId,
+  type PlayerSlot,
+  type ShotKey,
+  type SkillshotState,
+} from '@arena/shared';
 import { slotColor } from '../../ui/theme';
 import { useMediaQuery } from '../../ui/useMediaQuery';
 import type { GameViewProps } from '../types';
@@ -45,8 +54,11 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
   const playing = room.status === 'playing';
   const tick = hud?.tick ?? 0;
   const me = hud?.players[slot];
-  const remaining = Math.ceil(C.SHRINK_START - tick / C.HZ);
-  const closing = remaining <= 0;
+  const offer = me?.augmentOffer;
+  const owned = me?.augments ?? [];
+  const nextOffer = Math.floor(tick / (C.AUGMENT_INTERVAL * C.HZ)) + 1;
+  const remaining = Math.max(0, Math.ceil(nextOffer * C.AUGMENT_INTERVAL - tick / C.HZ));
+  const offerSeconds = offer ? Math.max(0, Math.ceil((offer.expiresAt - tick) / C.HZ)) : 0;
 
   useEffect(() => {
     const scene = new Scene(canvas.current!, slot, sendInput);
@@ -93,6 +105,12 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
     const keyDown = (e: KeyboardEvent) => {
       if (!playing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'Escape') return selectNone();
+      const digit = /^(?:Digit|Numpad)([123])$/.exec(e.code);
+      if (digit) {
+        e.preventDefault();
+        scene.chooseAugmentIndex(Number(digit[1]) - 1);
+        return;
+      }
       const key = SKILLS.find((k) => 'Key' + k === e.code);
       if (!key) return;
       e.preventDefault();
@@ -123,34 +141,95 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
     >
       <div className="ss-status">
         <Life slot={0} hp={hud?.players[0].hp ?? C.HP} marked={(hud?.players[0].markedUntil ?? 0) > tick} />
-        <div className={'ss-clock font-display ' + (remaining <= 10 ? 'ss-warn' : '')}>
+        <div className={'ss-clock font-display ' + (offer ? 'ss-warn' : '')}>
           <svg aria-hidden viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" strokeWidth="2" fill="none">
-            <path d="M3 3v6h6M21 3v6h-6M3 21v-6h6M21 21v-6h-6" />
+            <path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" />
           </svg>
-          {closing
-            ? tick / C.HZ < C.SHRINK_START + C.SHRINK_DURATION
-              ? '축소 중'
-              : '최종 진영'
-            : `축소 ${remaining}초`}
+          {owned.length >= C.AUGMENT_LIMIT ? '증강 5 / 5' : offer ? `선택 ${offerSeconds}초` : `증강 ${remaining}초`}
         </div>
         <Life slot={1} hp={hud?.players[1].hp ?? C.HP} marked={(hud?.players[1].markedUntil ?? 0) > tick} />
       </div>
-      <canvas
-        aria-label="Skillshot 대전 경기장"
-        ref={canvas}
-        className="ss-canvas"
-        onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={(e) => {
-          if (!playing || !e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
-          const scene = engine.current!;
-          e.preventDefault();
-          scene.sound.unlock();
-          scene.aim(e.clientX, e.clientY);
-          scene.command(selected && !e.button ? selected : 'move');
-          select(null);
-        }}
-      />
+      <div className="ss-arena">
+        <canvas
+          aria-label="Skillshot 대전 경기장"
+          ref={canvas}
+          className="ss-canvas"
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            if (!playing || !e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
+            const scene = engine.current!;
+            e.preventDefault();
+            scene.sound.unlock();
+            scene.aim(e.clientX, e.clientY);
+            scene.command(selected && !e.button ? selected : 'move');
+            select(null);
+          }}
+        />
+        {playing && (me?.inkUntil ?? 0) > tick && <div key={me?.inkUntil} className="ss-ink" aria-hidden="true" />}
+        {playing && (me?.stunnedUntil ?? 0) > tick && (
+          <div className="ss-stun-notice" role="status">
+            기절
+          </div>
+        )}
+        {playing && offer && (
+          <aside className="ss-augment-picker" aria-label="증강 선택">
+            <div className="ss-augment-heading">
+              <strong>
+                전투 증강{' '}
+                <span>
+                  {owned.length + 1} / {C.AUGMENT_LIMIT}
+                </span>
+              </strong>
+              <span role="timer">{offerSeconds}초 · 미선택 시 자동 획득</span>
+            </div>
+            <div className="ss-augment-options">
+              {offer.options.map((id, index) => {
+                const info = AUGMENT_INFO[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className="ss-augment-option"
+                    style={{ color: info.color }}
+                    onClick={() => engine.current?.chooseAugment(id, offer.round)}
+                    aria-label={info.name}
+                  >
+                    <span className="ss-augment-icon" aria-hidden>
+                      {info.icon}
+                    </span>
+                    <strong>{info.name}</strong>
+                    <p>{info.description}</p>
+                    <kbd>{index + 1}</kbd>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="ss-augment-time">
+              <div
+                style={{ width: Math.max(0, ((offer.expiresAt - tick) * 100) / (C.AUGMENT_PICK_TIME * C.HZ)) + '%' }}
+              />
+            </div>
+          </aside>
+        )}
+      </div>
       <div className="ss-footer">
+        <div className="ss-loadout" aria-label="보유 증강">
+          {Array.from({ length: C.AUGMENT_LIMIT }, (_, i) => {
+            const id = owned[i] as AugmentId | undefined,
+              info = id ? AUGMENT_INFO[id] : null;
+            return (
+              <span
+                key={i}
+                className={'ss-owned-augment ' + (info ? 'ss-owned-filled' : '')}
+                style={{ color: info?.color }}
+                title={info ? `${info.name} — ${info.description}` : '아직 획득하지 않은 증강'}
+                aria-label={info?.name ?? '빈 증강 슬롯'}
+              >
+                {info?.icon ?? '·'}
+              </span>
+            );
+          })}
+        </div>
         <div className="ss-hint">
           <span style={{ color: slotColor(slot) }}>P{slot + 1}</span>
           {selected ? '발사 지점을 선택하세요' : touch ? '탭 이동 · 스킬 선택 후 조준' : '클릭 이동 · 커서 방향 시전'}
@@ -160,6 +239,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
             const { color, name, tip } = skillInfo[key];
             const cd = Math.max(0, (me?.ready[key] ?? 0) - tick) / C.HZ;
             const charging = key === 'R' && (me?.chargeUntil ?? 0) > tick;
+            const baseCd = me ? skillCooldown(me, key) : C.CD[key];
             return (
               <button
                 key={key}
@@ -167,8 +247,8 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                 className="ss-skill"
                 aria-pressed={key === selected}
                 aria-label={key + ' ' + name}
-                disabled={!playing || cd > 0 || !!me?.chargeUntil}
-                title={`${key} · ${name} (${C.CD[key]}초) — ${tip}`}
+                disabled={!playing || cd > 0 || !!me?.chargeUntil || (me?.stunnedUntil ?? 0) > tick}
+                title={`${key} · ${name} (${baseCd}초) — ${tip}`}
                 style={{ color }}
                 onClick={() => {
                   engine.current?.sound.unlock();
@@ -180,7 +260,7 @@ export function SkillshotView({ room, myId, sendInput, subscribe }: GameViewProp
                   {cd > 0 && (
                     <span
                       className="ss-cd"
-                      style={{ background: `conic-gradient(#050819e6 ${(cd * 360) / C.CD[key]}deg, #0508198c 0deg)` }}
+                      style={{ background: `conic-gradient(#050819e6 ${(cd * 360) / baseCd}deg, #0508198c 0deg)` }}
                     >
                       {charging && <small>충전</small>}
                       {(Math.ceil(cd * 10) / 10).toFixed(1)}

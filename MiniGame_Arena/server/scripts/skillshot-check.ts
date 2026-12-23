@@ -6,9 +6,11 @@ import { bankPoint, type ClientToServerEvents, type ServerToClientEvents, type S
 import { startServer } from '../src/app';
 import { checkSkillshot } from './skillshot';
 import { checkSkillshotRegression } from './skillshot-regression';
+import { checkSkillshotAugments } from './skillshot-augments';
 
 checkSkillshot();
 checkSkillshotRegression();
+checkSkillshotAugments();
 type Bot = Socket<ServerToClientEvents, ClientToServerEvents>;
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const server = await startServer({ port: 0, corsOrigin: '*' });

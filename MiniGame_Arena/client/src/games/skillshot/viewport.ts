@@ -1,17 +1,16 @@
-import { SKILLSHOT as C, fieldSize, type PlayerSlot, type ShotPoint } from '@arena/shared';
+import { SKILLSHOT as C, type PlayerSlot, type ShotPoint } from '@arena/shared';
 
 export const WIDTH = (C.HALF_W + 42) * 2;
 export const HEIGHT = (C.HALF_H + 42) * 2;
 
-export function shotViewport(w: number, h: number, slot: PlayerSlot, tick: number, offset = { x: 0, y: 0 }) {
+export function shotViewport(w: number, h: number, slot: PlayerSlot, offset = { x: 0, y: 0 }) {
   const vertical = h > w;
-  const zoom = 1 + (1 - fieldSize(tick).w / C.HALF_W) * (vertical ? 1.35 : 1);
   return {
     w,
     h,
     x: w / 2 + offset.x,
     y: h / 2 + offset.y,
-    scale: zoom * (vertical ? Math.min(w / HEIGHT, h / WIDTH) : Math.min(w / WIDTH, h / HEIGHT)),
+    scale: vertical ? Math.min(w / HEIGHT, h / WIDTH) : Math.min(w / WIDTH, h / HEIGHT),
     axis: vertical ? (slot ? 1 : -1) : 0,
   };
 }

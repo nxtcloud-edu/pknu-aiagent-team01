@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import {
+  AUGMENT_IDS,
+  SKILLSHOT as C,
+  bankPoint,
+  bankPolygon,
+  bankSize,
+  fieldSize,
+  insideBank,
+  fighterBlink,
+  type AugmentId,
+  type SkillshotState,
+  type ShotKey,
+  type ShotPoint,
+} from '@arena/shared';
+import { createDuel, handleCommand, stepDuel } from '../src/games/skillshot/duel';
+import { grantAugment } from '../src/games/skillshot/augments';
+
+const fresh = () =>
+  createDuel([
+    { id: 'a', slot: 0 },
+    { id: 'b', slot: 1 },
+  ]);
+const run = (g: SkillshotState, ticks: number) => {
+  for (let i = 0; i < ticks; i++) {
+    const r = stepDuel(g, () => 0.37);
+    if (r) return r;
+  }
+  return null;
+};
+const cast = (g: SkillshotState, action: ShotKey | 'move', slot = 0, point: ShotPoint = g.players[1 - slot]) => {
+  const p = g.players[slot];
+  handleCommand(g, p.id, { action, seq: p.ack + 1, x: point.x, y: point.y });
+};
+const choose = (g: SkillshotState, slot: number, id: AugmentId, round = g.players[slot].augmentOffer?.round) => {
+  const p = g.players[slot];
+  handleCommand(g, p.id, { action: 'augment', seq: p.ack + 1, choice: id, offer: round });
+};
+
+export function checkSkillshotAugments() {
+  const g = fresh();
+  run(g, 1199);
+  assert(g.players.every((p) => !p.augmentOffer && !p.augments.length));
+  const expected = new Set(AUGMENT_IDS);
+  let lastOptions: AugmentId[] = [];
+  for (let round = 1; round <= 5; round++) {
+    run(g, round * 1200 - g.tick);
+    const [a, b] = g.players,
+      offer = a.augmentOffer!;
+    assert.equal(offer.round, round);
+    assert.equal(offer.expiresAt, g.tick + 420);
+    assert.equal(offer.options.length, 3);
+    assert.equal(new Set(offer.options).size, 3);
+    assert(offer.options.every((id) => !a.augments.includes(id)));
+    if (round === 5) {
+      assert.deepEqual(new Set(offer.options), expected);
+      lastOptions = [...offer.options];
+    }
+    const invalid = AUGMENT_IDS.find((id) => !offer.options.includes(id))!;
+    choose(g, 0, invalid);
+    assert.equal(a.augments.length, round - 1);
+    choose(g, 0, offer.options[0], round + 1);
+    assert.equal(a.augments.length, round - 1);
+    const id = offer.options[0];
+    choose(g, 0, id);
+    assert.equal(a.augments.length, round);
+    assert(!a.augmentOffer);
+    expected.delete(id);
+    choose(g, 0, id, round);
+    assert.equal(a.augments.length, round);
+    const auto = [...b.augmentOffer!.options];
+    run(g, 419);
+    assert.equal(b.augments.length, round - 1);
+    stepDuel(g, () => 0.37);
+    assert.equal(b.augments.length, round);
+    assert(auto.includes(b.augments.at(-1)!));
+    assert(!b.augmentOffer);
+  }
+  assert.equal(expected.size, 2);
+  assert(lastOptions.filter((id) => !g.players[0].augments.includes(id)).length === 2);
+  run(g, 6000);
+  assert(g.players.every((p) => p.augments.length === 5 && !p.augmentOffer && new Set(p.augments).size === 5));
+  const original = bankPolygon(0).map((p) => ({ ...p }));
+  run(g, 18000);
+  assert.deepEqual(bankPolygon(0), original);
+  assert.deepEqual(fieldSize(), { w: 313, h: 282 });
+  assert.equal(bankSize().depth, 200);
+
+  const deadline = fresh();
+  run(deadline, 1200);
+  const late = deadline.players[0].augmentOffer!;
+  run(deadline, 419);
+  choose(deadline, 0, late.options[2]);
+  assert.equal(deadline.players[0].augments[0], late.options[2]);
+  stepDuel(deadline, () => 0);
+  assert.equal(deadline.players[0].augments.length, 1);
+  const stale = fresh();
+  run(stale, 1620);
+  const granted = stale.players[0].augments[0];
+  choose(stale, 0, AUGMENT_IDS.find((id) => id !== granted)!, 1);
+  assert.equal(stale.players[0].augments.length, 1);
+
+  let combos = 0,
+    blinkChecks = 0;
+  for (let mask = 0; mask < 128; mask++) {
+    const ids = AUGMENT_IDS.filter((_, i) => mask & (1 << i));
+    if (ids.length > 5) continue;
+    combos++;
+    for (const slot of [0, 1] as const) {
+      for (const key of ['Q', 'W', 'R'] as const) {
+        const duel = fresh(),
+          p = duel.players[slot],
+          target = duel.players[1 - slot];
+        ids.forEach((id) => grantAugment(p, id, 0));
+        cast(duel, key, slot);
+        assert.equal(p.ready[key], (C.CD[key] * 60) / (ids.includes('cooldown') ? 2 : 1));
+        if (key === 'R') run(duel, 48);
+        const shots = duel.missiles;
+        assert.equal(shots.length, key === 'Q' && ids.includes('triple') ? 3 : 1);
+        assert(shots.every((m) => m.scale === (ids.includes('large') ? 1.5 : 1)));
+        run(duel, 120);
+        assert.equal(target.hp, key === 'W' ? 10 : key === 'Q' ? 9 : 7);
+        if (key === 'W') {
+          assert(target.markedUntil > 0);
+          assert.equal(target.stunnedUntil > 0, ids.includes('stun'));
+        }
+      }
+      const duel = fresh(),
+        p = duel.players[slot];
+      ids.forEach((id) => grantAugment(p, id, 0));
+      const origin = { x: p.x, y: p.y },
+        goal = bankPoint(slot, 200, 120);
+      cast(duel, 'move', slot, goal as typeof p);
+      stepDuel(duel, () => 0);
+      assert(
+        Math.abs(Math.hypot(p.x - origin.x, p.y - origin.y) - (C.MOVE_SPEED * (ids.includes('haste') ? 3 : 1)) / 60) <
+          1e-7,
+      );
+      for (const point of [...bankPolygon(slot), bankPoint(slot, 200, 0), bankPoint(slot, 91, 0)]) {
+        Object.assign(p, point);
+        for (let direction = 0; direction < 64; direction++) {
+          const end = fighterBlink(p, (direction * Math.PI) / 32);
+          assert(insideBank(end.bank, end), 'E 육지 이탈');
+          if (!ids.includes('riverstep')) assert.equal(end.bank, slot);
+          blinkChecks++;
+        }
+      }
+      Object.assign(p, bankPoint(slot, 91, 0));
+      p.goal = { x: p.x, y: p.y };
+      const owner = p.slot;
+      cast(duel, 'E', slot, duel.players[1 - slot]);
+      assert.equal(p.bank, ids.includes('riverstep') ? 1 - slot : slot);
+      assert.equal(p.slot, owner, '강을 건널 때 소유자 변경');
+      assert(insideBank(p.bank, p));
+      cast(duel, 'move', slot, bankPoint(slot, 200, 0) as typeof p);
+      run(duel, 60);
+      assert(insideBank(p.bank, p), '도하 후 이동이 이전 진영으로 돌아감');
+    }
+  }
+
+  const half = fresh(),
+    p = half.players[0];
+  half.tick = 100;
+  p.ready = { Q: 190, W: 460, E: 580, R: 1300 };
+  grantAugment(p, 'cooldown', 100);
+  assert.deepEqual(p.ready, { Q: 145, W: 280, E: 340, R: 700 });
+  assert(!grantAugment(p, 'cooldown', 100));
+
+  const stun = fresh(),
+    enemy = stun.players[1];
+  grantAugment(stun.players[0], 'stun', 0);
+  cast(stun, 'R', 1);
+  cast(stun, 'W');
+  while (!enemy.stunnedUntil && stun.tick < 90) stepDuel(stun, () => 0);
+  assert(enemy.stunnedUntil > stun.tick);
+  assert.equal(enemy.chargeUntil, 0);
+  const pos = { x: enemy.x, y: enemy.y };
+  cast(stun, 'move', 1, bankPoint(1, 200, 120) as typeof enemy);
+  cast(stun, 'Q', 1);
+  cast(stun, 'E', 1);
+  assert.equal(enemy.ready.Q, 0);
+  assert.equal(enemy.ready.E, 0);
+  run(stun, 59);
+  assert.equal(enemy.x, pos.x);
+  assert.equal(enemy.y, pos.y);
+  stepDuel(stun, () => 0);
+  assert(Math.hypot(enemy.x - pos.x, enemy.y - pos.y) > 0);
+  assert(!stun.missiles.some((m) => m.key === 'R'), '기절로 중단한 궁극기가 발사됨');
+
+  const ink = fresh();
+  grantAugment(ink.players[0], 'ink', 0);
+  run(ink, 599);
+  assert.equal(ink.players[1].inkUntil, 0);
+  stepDuel(ink, () => 0);
+  assert.equal(ink.players[1].inkUntil, 780);
+  assert.equal(ink.players[0].inkUntil, 0);
+  run(ink, 179);
+  assert(ink.players[1].inkUntil > ink.tick);
+  stepDuel(ink, () => 0);
+  assert.equal(ink.players[1].inkUntil, ink.tick);
+  run(ink, 420);
+  assert.equal(ink.players[1].inkUntil, 1380);
+  assert(ink.players.every((p) => p.hp === 10));
+
+  const overlap = fresh();
+  const a = overlap.players[0],
+    b = overlap.players[1];
+  a.bank = 1;
+  Object.assign(a, { x: b.x, y: b.y, goal: { x: b.x, y: b.y } });
+  grantAugment(a, 'triple', 0);
+  cast(overlap, 'Q');
+  run(overlap, 1);
+  assert.equal(b.hp, 7, '같은 위치에서 삼중 Q 발사 실패');
+
+  const reset = fresh();
+  assert(reset.players.every((p) => !p.augments.length && !p.augmentOffer && !p.stunnedUntil && !p.inkUntil));
+  console.log(
+    `  ✔ 5회 선택·7초 자동 선택·중복/만료 거부, ${combos}개 증강 조합·양쪽 E ${blinkChecks}회, 기절·먹물·고정 맵`,
+  );
+}

@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import {
   BANK,
   SKILLS,
@@ -33,7 +33,7 @@ function until(game: SkillshotState, condition: () => boolean, max = 180) {
 }
 function use(
   game: SkillshotState,
-  action: SkillshotInput['action'],
+  action: Exclude<SkillshotInput['action'], 'augment'>,
   slot = 0,
   point: ShotPoint = game.players[1 - slot],
 ) {
@@ -67,7 +67,7 @@ export function checkSkillshot() {
   }
   const g = fresh(),
     [a, b] = g.players;
-  assert.ok(g.players.every((p) => insideBank(p.slot, p, 0)));
+  assert.ok(g.players.every((p) => insideBank(p.bank, p)));
   assert.ok(a.x < 0 && a.y > 0 && b.x > 0 && b.y < 0);
   for (const raw of [null, {}, { action: 'hit', x: 0, y: 0, seq: 1 }, { action: 'Q', x: NaN, y: 1, seq: 1 }])
     handleCommand(g, 'a', raw);
@@ -79,7 +79,7 @@ export function checkSkillshot() {
   assert.equal(b.hp, 10);
   assert.equal(b.markedUntil, g.tick + 240);
   use(g, 'E', 0, bankPoint(0, 200, 175));
-  assert.ok(insideBank(0, a, g.tick));
+  assert.ok(insideBank(a.bank, a));
   use(g, 'R');
   run(g, 47);
   assert.ok(a.chargeUntil);
@@ -162,21 +162,21 @@ export function checkSkillshot() {
   assert.equal(windup.missiles[0].key, 'R');
   until(windup, () => windup.players[1].hp === 7);
 
-  const shrink = fresh();
-  for (const i of [0, 1]) use(shrink, 'move', i, bankPolygon(i as 0 | 1, 0)[2]);
-  run(shrink, 3600);
-  assert.deepEqual(fieldSize(shrink.tick), { w: C.HALF_W, h: C.HALF_H });
+  const fixed = fresh();
+  for (const i of [0, 1]) use(fixed, 'move', i, bankPolygon(i as 0 | 1)[2]);
+  run(fixed, 3600);
+  assert.deepEqual(fieldSize(), { w: C.HALF_W, h: C.HALF_H });
   for (let i = 0; i < 3700; i++) {
-    stepDuel(shrink);
-    assert.ok(shrink.players.every((p) => insideBank(p.slot, p, shrink.tick)));
-    assert.ok(Math.abs(shrink.players[0].x + shrink.players[1].x) < 1e-7);
-    assert.ok(Math.abs(shrink.players[0].y + shrink.players[1].y) < 1e-7);
+    stepDuel(fixed);
+    assert.ok(fixed.players.every((p) => insideBank(p.bank, p)));
+    assert.ok(Math.abs(fixed.players[0].x + fixed.players[1].x) < 1e-7);
+    assert.ok(Math.abs(fixed.players[0].y + fixed.players[1].y) < 1e-7);
   }
-  assert.ok(fieldSize(shrink.tick).w < C.HALF_W);
+  assert.equal(fieldSize().w, C.HALF_W);
   for (const slot of [0, 1]) {
-    const p = shrink.players[slot];
-    use(shrink, 'E', slot, shrink.players[1 - slot]);
-    assert.ok(sideOf(p.slot) * riverDistance(p) >= BANK - 1e-7);
+    const p = fixed.players[slot];
+    use(fixed, 'E', slot, fixed.players[1 - slot]);
+    assert.ok(sideOf(p.bank) * riverDistance(p) >= BANK - 1e-7);
   }
   const ko = fresh();
   ko.players[0].hp = 1;

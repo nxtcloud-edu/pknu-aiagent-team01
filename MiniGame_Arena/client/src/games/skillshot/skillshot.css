@@ -1,4 +1,5 @@
 .ss-game {
+  position: relative;
   --gem: clamp(48px, 7.5dvh, 68px);
   display: grid;
   grid-template-rows: auto minmax(0,1fr) auto;
@@ -29,6 +30,54 @@
 }
 .ss-warn { color: #ffcf62; border-color: #ffa23094; }
 .ss-canvas { display: block; touch-action: none; cursor: crosshair; width: 100%; height: 100%; min-height: 0; }
+.ss-arena { position: relative; min-height: 0; width: 100%; height: 100%; overflow: hidden; }
+.ss-ink { position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  background: radial-gradient(ellipse at 35% 46%, #03020afa 0 34%, #03020ac9 58%, transparent 79%),
+    radial-gradient(ellipse at 78% 68%, #03020afa 0 27%, #070315dc 52%, #0005 85%);
+  animation: ss-ink 3s ease-out both;
+}
+@keyframes ss-ink { 0% { opacity: 0; } 7%,75% { opacity: 1; } 100% { opacity: 0; } }
+.ss-stun-notice { position: absolute; bottom: 46px; left: 50%; transform: translateX(-50%);
+  color: #ffe879; background: #17152ce8; border: 1px solid #ffe87988; border-radius: 14px; padding: 4px 16px;
+  pointer-events: none; font-weight: 900;
+}
+.ss-loadout { position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 7px; pointer-events: auto; z-index: 3;
+}
+.ss-owned-augment { display: grid; place-items: center; width: 27px; height: 27px; border: 1px solid #ffffff30;
+  background: #090e25d9; border-radius: 8px; color: #818ba7; font-size: 20px; line-height: 1;
+}
+.ss-owned-filled { border-color: currentColor; box-shadow: 0 0 10px #a1bfff18; }
+.ss-augment-picker { position: absolute; z-index: 5; top: 10px; left: 50%; transform: translateX(-50%);
+  width: min(720px, 94%); padding: 13px; border: 1px solid #dac3ff80; border-radius: 18px;
+  background: #080c23f5; box-shadow: 0 8px 40px #0009, 0 0 35px #ac80ff24;
+}
+.ss-augment-heading { display: flex; justify-content: space-between; gap: 10px; align-items: center; color: #efe5ff;
+  font-size: 14px; margin-bottom: 10px;
+}
+.ss-augment-heading strong span { color: #b89cfa; margin-left: 8px; }
+.ss-augment-heading > span { color: #dac3ff; font-size: 12px; }
+.ss-augment-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.ss-augment-option { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+  padding: 13px 12px 26px; text-align: left; border: 1px solid currentColor; border-radius: 12px;
+  background: linear-gradient(145deg,#252746,#10142b); cursor: pointer; min-width: 0;
+}
+.ss-augment-option:hover,.ss-augment-option:focus-visible { outline: 2px solid #fff; outline-offset: 2px; background: #292b4d; }
+.ss-augment-icon { font-size: 26px; line-height: 1; }
+.ss-augment-option strong { font-size: 15px; }
+.ss-augment-option p { color: #d0d5e8; font-size: 12px; line-height: 1.5; }
+.ss-augment-option kbd { position: absolute; right: 9px; bottom: 6px; color: #c3c6db; font-size: 11px; }
+.ss-augment-time { margin-top: 10px; height: 3px; border-radius: 4px; background: #ffffff20; overflow: hidden; }
+.ss-augment-time div { height: 100%; background: #cca7ff; transition: width .05s linear; }
+@media (max-width: 520px) {
+  .ss-augment-picker { padding: 9px; top: 7px; border-radius: 13px; }
+  .ss-augment-heading { font-size: 12px; gap: 4px; }
+  .ss-augment-heading > span { font-size: 10px; max-width: 112px; text-align: right; }
+  .ss-augment-options { gap: 6px; }
+  .ss-augment-option { padding: 9px 7px 22px; }
+  .ss-augment-option strong { font-size: 12px; }
+  .ss-augment-option p { font-size: 10px; }
+}
 .ss-footer { position: relative; justify-content: center; padding: 5px 0 max(12px,env(safe-area-inset-bottom)); }
 .ss-hint { position: absolute; left: 0; display: flex; gap: 8px; align-items: center; color: #bbc4e1; font-size: 13px; }
 .ss-hint span { font-family: var(--font-display); font-size: 17px; }

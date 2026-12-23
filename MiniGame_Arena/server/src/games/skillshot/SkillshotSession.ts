@@ -15,7 +15,13 @@ export function createSkillshotSession(ctx: GameContext<'skillshot'>): GameSessi
     ctx.emitState({
       revision: ++revision,
       tick: game.tick,
-      players: game.players.map((p) => ({ ...p, goal: { ...p.goal }, ready: { ...p.ready } })),
+      players: game.players.map((p) => ({
+        ...p,
+        goal: { ...p.goal },
+        ready: { ...p.ready },
+        augments: [...p.augments],
+        augmentOffer: p.augmentOffer ? { ...p.augmentOffer, options: [...p.augmentOffer.options] } : null,
+      })),
       missiles: game.missiles.map((m) => ({ ...m })),
       effects: game.effects.splice(0),
     });

@@ -34,17 +34,11 @@ const wireDelay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
   };
   const worldPoint = async (slot, point) => {
     const rect = await pages[slot].locator('canvas').boundingBox();
-    const tick = snapshot().tick,
-      closing = Math.max(0, Math.min(1, (tick / 60 - 60) / 60));
     const vertical = rect.height > rect.width,
       axis = slot ? 1 : -1;
-    const worldWidth = Math.max(
-      0.8 * (290 - 105 * closing) + 0.6 * (135 - 40 * closing),
-      72 + 0.6 * (260 - 100 * closing),
-    );
-    const scale =
-      (1 + (1 - worldWidth / 313) * (vertical ? 1.35 : 1)) *
-      (vertical ? Math.min(rect.width / 648, rect.height / 710) : Math.min(rect.width / 710, rect.height / 648));
+    const scale = vertical
+      ? Math.min(rect.width / 648, rect.height / 710)
+      : Math.min(rect.width / 710, rect.height / 648);
     return [
       rect.x + rect.width / 2 + scale * (vertical ? axis * point.y : point.x),
       rect.y + rect.height / 2 + scale * (vertical ? axis * point.x : point.y),
@@ -201,9 +195,7 @@ const wireDelay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
     for (let slot = 0; slot < 2; slot++) {
       await pages[slot].mouse.click(...(await worldPoint(slot, bankPos(slot, 290, 135))));
     }
-    await pages[0].getByText('최종 진영', { exact: true }).waitFor({ timeout: 125000 });
-    await sleep(250);
-    assert(snapshot().tick >= 7200);
+    await sleep(600);
     for (const size of [
       { width: 1365, height: 801 },
       { width: 390, height: 844 },
@@ -213,7 +205,7 @@ const wireDelay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
       await sleep(250);
       await fire(0, 'Q', 1);
       await fire(1, 'Q', 1);
-      console.log('PASS 최종 진영 Q 양쪽 적중', size.width, size.height);
+      console.log('PASS 고정 경기장 Q 양쪽 적중', size.width, size.height);
     }
     await Promise.all(pages.map((page) => page.setViewportSize({ width: 1260, height: 801 })));
     await sleep(250);
@@ -226,17 +218,9 @@ const wireDelay = Number(process.env.ARENA_TEST_DELAY_MS || 0);
     await fire(0, 'R', 5);
     await fire(1, 'W', 0);
     await fire(1, 'R', 5);
-    for (let slot = 0; slot < 2; slot++) {
-      const before = { ...snapshot().players[slot] };
-      await aimAtRenderedEnemy(slot);
-      await pages[slot].keyboard.press('e');
-      await until(() => snapshot().players[slot].ack > before.ack);
-      const after = snapshot().players[slot];
-      assert(Math.hypot(after.x - before.x, after.y - before.y) < 0.1, '최종 진영 E가 강둑을 넘음');
-    }
-    await capture('11-skillshot-final-zone');
+    await capture('17-skillshot-fixed-arena');
     assert.deepEqual(errors, []);
-    console.log('PASS 실제 120초 축소, 두 진영·가로/세로·DPR 1.25, 보이는 상대에 Q/W/R 적중');
+    console.log('PASS 고정 경기장·두 진영·가로/세로·DPR 1.25, 보이는 상대에 Q/W/R 적중');
     console.log('BROWSER TEST PASSED', Math.round((Date.now() - started) / 1000) + 's');
   } catch (error) {
     console.error('마지막 서버 상태', JSON.stringify(snapshot()));
